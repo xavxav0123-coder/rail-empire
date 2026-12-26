@@ -1,0 +1,68 @@
+[
+  {
+    "id": "scenic",
+    "name": "Scenic",
+    "description": "Generous launch capital, ample material stockpiles, lower build costs, and gentler open-access competition.",
+    "startingCash": 260000,
+    "startingMaterials": {
+      "steel": 110,
+      "wood": 90,
+      "stone": 85,
+      "fuel": 95,
+      "electronics": 45
+    },
+    "buildCostMult": 0.84,
+    "revenueMult": 1.15,
+    "demandMult": 1.12,
+    "rivalSpeedMult": 0.78,
+    "rivalStartingCashMult": 0.85,
+    "loanApr": 0.055,
+    "breakdownMult": 0.65,
+    "maintenanceMult": 0.8,
+    "eventSeverityMult": 0.75
+  },
+  {
+    "id": "standard",
+    "name": "Standard",
+    "description": "Balanced 2026 French rail economics with active rivals, realistic distances, and rewarding LGV expansion.",
+    "startingCash": 210000,
+    "startingMaterials": {
+      "steel": 85,
+      "wood": 70,
+      "stone": 65,
+      "fuel": 75,
+      "electronics": 30
+    },
+    "buildCostMult": 1.0,
+    "revenueMult": 1.0,
+    "demandMult": 1.0,
+    "rivalSpeedMult": 1.0,
+    "rivalStartingCashMult": 1.0,
+    "loanApr": 0.07,
+    "breakdownMult": 1.0,
+    "maintenanceMult": 1.0,
+    "eventSeverityMult": 1.0
+  },
+  {
+    "id": "tycoon",
+    "name": "Tycoon",
+    "description": "Tighter launch capital, higher interest spreads, steeper infrastructure outlays, and fierce rival operators.",
+    "startingCash": 165000,
+    "startingMaterials": {
+      "steel": 65,
+      "wood": 55,
+      "stone": 50,
+      "fuel": 55,
+      "electronics": 20
+    },
+    "buildCostMult": 1.18,
+    "revenueMult": 0.92,
+    "demandMult": 0.95,
+    "rivalSpeedMult": 1.22,
+    "rivalStartingCashMult": 1.12,
+    "loanApr": 0.09,
+    "breakdownMult": 1.32,
+    "maintenanceMult": 1.22,
+    "eventSeverityMult": 1.22
+  }
+]

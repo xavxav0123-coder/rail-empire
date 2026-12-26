@@ -1,0 +1,306 @@
+{
+  "secondsPerPeriodAt1x": 180,
+  "stationStopGameMinutes": 2.5,
+  "startYear": 2026,
+  "sellSpread": 0.88,
+  "trainResaleFactor": 0.65,
+  "baseWarehouseCapacity": 550,
+  "warehouseUpgradeBonus": 250,
+  "baseMaxTrackKm": 480,
+  "maxShortSeaStraitKm": 180,
+  "maxSubseaTunnelKm": 420,
+  "maxIntercontinentalKm": 1350,
+  "baseTrackCost": 6500,
+  "trackCostPerKm": 135,
+  "lineClasses": {
+    "nonelec_120": {
+      "id": "nonelec_120",
+      "name": "Non-Electrified Line (120 km/h)",
+      "shortName": "120 Non-Elec",
+      "speedLimitKmh": 120,
+      "costMult": 0.62,
+      "elecMult": 0.0,
+      "electrified": false,
+      "description": "Low-cost unelectrified track capped at 120 km/h. Only steam, diesel, and bi-mode trains can run on it.",
+      "color": "#8A6D4B"
+    },
+    "classic_160": {
+      "id": "classic_160",
+      "name": "Classic Electrified (160 km/h)",
+      "shortName": "160 Elec",
+      "speedLimitKmh": 160,
+      "costMult": 1.0,
+      "elecMult": 1.0,
+      "electrified": true,
+      "description": "Conventional electrified track for regional TER, electric locos, steam, diesel, and bi-mode trains up to 160 km/h.",
+      "color": "#E69F00"
+    },
+    "intercity_200": {
+      "id": "intercity_200",
+      "name": "InterCity Corridor (200 km/h)",
+      "shortName": "200 IC",
+      "speedLimitKmh": 200,
+      "costMult": 1.55,
+      "elecMult": 1.35,
+      "electrified": true,
+      "description": "Upgraded electrified double-track corridor with canted curves and ETCS signaling for 200 km/h expresses.",
+      "color": "#0072B2"
+    },
+    "lgv_320": {
+      "id": "lgv_320",
+      "name": "Ligne à Grande Vitesse (320 km/h)",
+      "shortName": "320 LGV",
+      "speedLimitKmh": 320,
+      "costMult": 2.85,
+      "elecMult": 1.9,
+      "electrified": true,
+      "description": "Dedicated grade-separated 25 kV AC high-speed line with TVM/ETCS for 270–320 km/h TGV services.",
+      "color": "#C41E3A"
+    },
+    "lgv_580": {
+      "id": "lgv_580",
+      "name": "High-Speed Record Line (580 km/h)",
+      "shortName": "580 LGV",
+      "speedLimitKmh": 580,
+      "costMult": 5.2,
+      "elecMult": 2.8,
+      "electrified": true,
+      "description": "Reinforced 31 kV high-tension slab-track record corridor. Any normal (non-maglev) train faster than 320 km/h can reach its full top speed here (up to 580 km/h).",
+      "color": "#D97706"
+    },
+    "mgv_620": {
+      "id": "mgv_620",
+      "name": "Maglev Guideway (620 km/h)",
+      "shortName": "620 MGV",
+      "speedLimitKmh": 620,
+      "costMult": 8.5,
+      "elecMult": 4.2,
+      "electrified": true,
+      "description": "Dedicated superconducting magnetic levitation guideway. Exclusively for the Transrapid Shanghai (431 km/h) and L0 Series (603 km/h) maglev trains — conventional trains cannot run here.",
+      "color": "#7C3AED"
+    }
+  },
+  "terrain": {
+    "plains": {
+      "label": "Plains",
+      "costMult": 1.0,
+      "speedMult": 1.0,
+      "steelPerKm": 0.08,
+      "woodPerKm": 0.09,
+      "stonePerKm": 0.07,
+      "elecPerKm": 0.04
+    },
+    "forest": {
+      "label": "Forest",
+      "costMult": 1.22,
+      "speedMult": 0.92,
+      "steelPerKm": 0.08,
+      "woodPerKm": 0.11,
+      "stonePerKm": 0.07,
+      "elecPerKm": 0.04
+    },
+    "desert": {
+      "label": "Dry Scrub / Garrigue",
+      "costMult": 1.18,
+      "speedMult": 0.95,
+      "steelPerKm": 0.085,
+      "woodPerKm": 0.06,
+      "stonePerKm": 0.09,
+      "elecPerKm": 0.04
+    },
+    "mountain": {
+      "label": "Mountain / Massif",
+      "costMult": 2.05,
+      "speedMult": 0.72,
+      "steelPerKm": 0.14,
+      "woodPerKm": 0.05,
+      "stonePerKm": 0.2,
+      "elecPerKm": 0.06
+    },
+    "river": {
+      "label": "River Viaduct",
+      "costMult": 1.85,
+      "speedMult": 0.88,
+      "steelPerKm": 0.16,
+      "woodPerKm": 0.05,
+      "stonePerKm": 0.15,
+      "elecPerKm": 0.05
+    },
+    "sea": {
+      "label": "Mediterranean Crossing",
+      "costMult": 3.1,
+      "speedMult": 0.82,
+      "steelPerKm": 0.26,
+      "woodPerKm": 0.04,
+      "stonePerKm": 0.22,
+      "elecPerKm": 0.11
+    }
+  },
+  "stationLevels": [
+    {
+      "level": 1,
+      "name": "Halte TER",
+      "upgradeCost": 0,
+      "capacity": 180,
+      "boardingRate": 45,
+      "comfortBonus": 0,
+      "monthlyRent": 650,
+      "monthlyUpkeep": 450
+    },
+    {
+      "level": 2,
+      "name": "Gare Régionale",
+      "upgradeCost": 28000,
+      "capacity": 380,
+      "boardingRate": 85,
+      "comfortBonus": 8,
+      "monthlyRent": 2200,
+      "monthlyUpkeep": 950
+    },
+    {
+      "level": 3,
+      "name": "Gare Intercités",
+      "upgradeCost": 72000,
+      "capacity": 680,
+      "boardingRate": 145,
+      "comfortBonus": 16,
+      "monthlyRent": 5400,
+      "monthlyUpkeep": 1900
+    },
+    {
+      "level": 4,
+      "name": "Gare TGV",
+      "upgradeCost": 165000,
+      "capacity": 1150,
+      "boardingRate": 240,
+      "comfortBonus": 24,
+      "monthlyRent": 12000,
+      "monthlyUpkeep": 3600
+    },
+    {
+      "level": 5,
+      "name": "Hub National",
+      "upgradeCost": 340000,
+      "capacity": 1900,
+      "boardingRate": 380,
+      "comfortBonus": 34,
+      "monthlyRent": 25000,
+      "monthlyUpkeep": 6400
+    }
+  ],
+  "staffRoles": {
+    "engineer": {
+      "name": "Traction Engineer",
+      "hireCost": 3400,
+      "monthlySalary": 520,
+      "bonusPerStaff": 0.045,
+      "maxCount": 12,
+      "description": "Raises cruising speed (+4.5%) and lowers energy/fuel consumption across your fleet."
+    },
+    "mechanic": {
+      "name": "Technicentre Mechanic",
+      "hireCost": 3000,
+      "monthlySalary": 460,
+      "bonusPerStaff": 0.06,
+      "maxCount": 12,
+      "description": "Boosts trainset reliability (+6%) and accelerates breakdown turnaround repairs."
+    },
+    "conductor": {
+      "name": "Chef de Bord",
+      "hireCost": 2700,
+      "monthlySalary": 420,
+      "bonusPerStaff": 0.04,
+      "maxCount": 12,
+      "description": "Elevates onboard passenger comfort (+4) and ticket fare yield (+3%)."
+    },
+    "dispatcher": {
+      "name": "Traffic Dispatcher",
+      "hireCost": 2900,
+      "monthlySalary": 450,
+      "bonusPerStaff": 0.07,
+      "maxCount": 12,
+      "description": "Accelerates platform boarding (+7%) and expands corridor throughput."
+    }
+  },
+  "loans": [
+    {
+      "id": "tranche_1",
+      "name": "Regional Credit Line",
+      "principal": 60000,
+      "aprOffset": 0.0
+    },
+    {
+      "id": "tranche_2",
+      "name": "Mobility Expansion Loan",
+      "principal": 160000,
+      "aprOffset": 0.01
+    },
+    {
+      "id": "tranche_3",
+      "name": "LGV Sovereign Bond",
+      "principal": 380000,
+      "aprOffset": 0.018
+    }
+  ],
+  "bailout": {
+    "bondCash": 55000,
+    "graceMonths": 12,
+    "cooldownMonths": 12,
+    "mailCharterBase": 4200,
+    "mailCharterPerStation": 1600,
+    "mailCharterExitCash": 35000
+  },
+  "demand": {
+    "gravityConstant": 78,
+    "popExponent": 0.5,
+    "distanceDivisor": 220,
+    "distanceExponent": 0.52,
+    "fareBase": 16,
+    "farePerKm": 0.19,
+    "priceElasticity": 1.25,
+    "maxWaitingFactor": 3.2
+  },
+  "eras": [
+    {
+      "era": 1,
+      "name": "Regional / TER",
+      "startYear": 2026,
+      "demandScale": 1.0,
+      "fareScale": 1.0,
+      "speedRef": 1.0,
+      "woodFactor": 1.0,
+      "maxTrackKm": 480,
+      "accentColor": "#E69F00"
+    },
+    {
+      "era": 2,
+      "name": "InterCity 200",
+      "startYear": 2029,
+      "unlockTechId": "intercity_200_upgrade",
+      "demandScale": 1.48,
+      "fareScale": 1.42,
+      "speedRef": 1.35,
+      "woodFactor": 0.72,
+      "maxTrackKm": 780,
+      "accentColor": "#0072B2"
+    },
+    {
+      "era": 3,
+      "name": "High-Speed LGV 320",
+      "startYear": 2033,
+      "unlockTechId": "lgv_320_infrastructure",
+      "demandScale": 2.15,
+      "fareScale": 1.95,
+      "speedRef": 2.0,
+      "woodFactor": 0.48,
+      "maxTrackKm": 1350,
+      "accentColor": "#C41E3A"
+    }
+  ],
+  "playerCompany": {
+    "name": "Hexagone Rail",
+    "color": "#E69F00",
+    "accentColor": "#2B1D0E",
+    "symbol": "diamond"
+  }
+}

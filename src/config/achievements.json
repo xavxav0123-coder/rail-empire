@@ -1,0 +1,272 @@
+[
+  {
+    "id": "first_ter_line",
+    "name": "First Rail Laid",
+    "description": "Build your very first track segment in France.",
+    "category": "growth",
+    "icon": "train",
+    "metric": "tracks_built",
+    "target": 1
+  },
+  {
+    "id": "first_hundred_fares",
+    "name": "Commuter Spark",
+    "description": "Carry 150 passengers aboard your regional network.",
+    "category": "growth",
+    "icon": "users",
+    "metric": "passengers_carried",
+    "target": 150
+  },
+  {
+    "id": "ten_cities",
+    "name": "Regional Operator",
+    "description": "Connect 10 French cities into your active grid.",
+    "category": "growth",
+    "icon": "compass",
+    "metric": "cities_connected",
+    "target": 10
+  },
+  {
+    "id": "timetable_maestro",
+    "name": "Cadencement Maestro",
+    "description": "Operate 5 active passenger routes simultaneously.",
+    "category": "growth",
+    "icon": "train",
+    "metric": "routes_active",
+    "target": 5
+  },
+  {
+    "id": "hexagone_fleet",
+    "name": "Hexagone Armada",
+    "description": "Command a modern fleet of 10 trainsets.",
+    "category": "growth",
+    "icon": "train",
+    "metric": "trains_owned",
+    "target": 10
+  },
+  {
+    "id": "seine_viaducts",
+    "name": "Viaducts of France",
+    "description": "Construct 3 river viaduct bridges.",
+    "category": "engineering",
+    "icon": "bridge",
+    "metric": "bridges_built",
+    "target": 3
+  },
+  {
+    "id": "alpine_borer",
+    "name": "Through the Massifs",
+    "description": "Bore 2 mountain or subsea tunnels.",
+    "category": "engineering",
+    "icon": "shield",
+    "metric": "tunnels_built",
+    "target": 2
+  },
+  {
+    "id": "corsica_link",
+    "name": "Mediterranean Crossing",
+    "description": "Complete a subsea tunnel or sea crossing linking Corsica.",
+    "category": "engineering",
+    "icon": "compass",
+    "metric": "sea_crossings",
+    "target": 1
+  },
+  {
+    "id": "hub_national",
+    "name": "Cathedral of Speed",
+    "description": "Upgrade a station to a Level 5 Hub National.",
+    "category": "engineering",
+    "icon": "star",
+    "metric": "station_max_level",
+    "target": 5
+  },
+  {
+    "id": "first_lgv",
+    "name": "First LGV Track",
+    "description": "Build your first dedicated 320 km/h LGV segment.",
+    "category": "engineering",
+    "icon": "bolt",
+    "metric": "lgv_built",
+    "target": 1
+  },
+  {
+    "id": "in_the_black",
+    "name": "In the Black",
+    "description": "Earn $30,000 in cumulative operating profit.",
+    "category": "economy",
+    "icon": "coin",
+    "metric": "cumulative_profit",
+    "target": 30000
+  },
+  {
+    "id": "commodity_savvy",
+    "name": "Market Savvy",
+    "description": "Trade 250 material units on the supply exchange.",
+    "category": "economy",
+    "icon": "chart",
+    "metric": "materials_traded",
+    "target": 250
+  },
+  {
+    "id": "arbitrage_baron",
+    "name": "Arbitrage Baron",
+    "description": "Realize $45,000 in profit from commodity trading.",
+    "category": "economy",
+    "icon": "coin",
+    "metric": "market_profit",
+    "target": 45000
+  },
+  {
+    "id": "rail_magnate",
+    "name": "Railway Magnate",
+    "description": "Reach a corporate net worth of $1,000,000.",
+    "category": "economy",
+    "icon": "crown",
+    "metric": "net_worth",
+    "target": 1000000
+  },
+  {
+    "id": "unencumbered",
+    "name": "Debt-Free Flagship",
+    "description": "Hold $300,000 net worth with zero active debt.",
+    "category": "economy",
+    "icon": "shield",
+    "metric": "debt_free_net_worth",
+    "target": 300000
+  },
+  {
+    "id": "full_crew",
+    "name": "Full Technicentre",
+    "description": "Hire 8 specialists across traction, maintenance, service, and dispatch.",
+    "category": "rivalry",
+    "icon": "users",
+    "metric": "staff_hired",
+    "target": 8
+  },
+  {
+    "id": "public_tender_winner",
+    "name": "SNCF Tender Winner",
+    "description": "Complete 3 mobility and infrastructure contracts.",
+    "category": "rivalry",
+    "icon": "trophy",
+    "metric": "contracts_completed",
+    "target": 3
+  },
+  {
+    "id": "corridor_leader",
+    "name": "Open-Access Leader",
+    "description": "Lead passenger share on a contested French corridor.",
+    "category": "rivalry",
+    "icon": "chart",
+    "metric": "rival_share_lead",
+    "target": 1
+  },
+  {
+    "id": "festival_special",
+    "name": "Event Express",
+    "description": "Carry passengers during a major French festival or Tour stage.",
+    "category": "rivalry",
+    "icon": "sparkles",
+    "metric": "festival_served",
+    "target": 1
+  },
+  {
+    "id": "turnaround_artist",
+    "name": "Balance Sheet Turnaround",
+    "description": "Repay $50,000 of debt to fortify your credit standing.",
+    "category": "rivalry",
+    "icon": "shield",
+    "metric": "debt_recovered",
+    "target": 50000
+  },
+  {
+    "id": "grand_traverse",
+    "name": "La Grande Traversée",
+    "description": "Operate a single continuous route spanning at least 850 km.",
+    "category": "global",
+    "icon": "compass",
+    "metric": "longest_route_km",
+    "target": 850
+  },
+  {
+    "id": "three_regions",
+    "name": "Bassin Expansion",
+    "description": "Serve stations across 3 French administrative regions.",
+    "category": "global",
+    "icon": "globe",
+    "metric": "continents_connected",
+    "target": 3
+  },
+  {
+    "id": "seven_regions",
+    "name": "Half the Hexagon",
+    "description": "Serve cities across 7 French regions.",
+    "category": "global",
+    "icon": "globe",
+    "metric": "continents_connected",
+    "target": 7
+  },
+  {
+    "id": "thirteen_regions",
+    "name": "Hexagone Complete",
+    "description": "Unite all 13 French regions including Corsica by rail.",
+    "category": "global",
+    "icon": "globe",
+    "metric": "continents_connected",
+    "target": 13
+  },
+  {
+    "id": "mistral_rider",
+    "name": "All-Weather Operator",
+    "description": "Weather 3 regional storms while operating active services.",
+    "category": "global",
+    "icon": "bolt",
+    "metric": "storms_weathered",
+    "target": 3
+  },
+  {
+    "id": "tech_pioneer",
+    "name": "R&D Pioneer",
+    "description": "Unlock 8 modern rail technologies in the research tree.",
+    "category": "mastery",
+    "icon": "sparkles",
+    "metric": "techs_researched",
+    "target": 8
+  },
+  {
+    "id": "lgv_backbone",
+    "name": "LGV Backbone",
+    "description": "Construct 5 dedicated 320 km/h high-speed LGV segments.",
+    "category": "mastery",
+    "icon": "bolt",
+    "metric": "lgv_built",
+    "target": 5
+  },
+  {
+    "id": "era_3_speed",
+    "name": "Grande Vitesse",
+    "description": "Advance Hexagone Rail into Era 3 High-Speed LGV 320.",
+    "category": "mastery",
+    "icon": "bolt",
+    "metric": "era_reached",
+    "target": 3
+  },
+  {
+    "id": "speed_4x_express",
+    "name": "Full Throttle 4×",
+    "description": "Turn a period profit while running at 4× simulation speed.",
+    "category": "mastery",
+    "icon": "star",
+    "metric": "speed_4x_profit",
+    "target": 1
+  },
+  {
+    "id": "sovereign_hexagone",
+    "name": "Master of the Hexagon",
+    "description": "Complete all 6 chapters of the Modern France Rail Empire campaign.",
+    "category": "mastery",
+    "icon": "crown",
+    "metric": "campaign_complete",
+    "target": 1
+  }
+]

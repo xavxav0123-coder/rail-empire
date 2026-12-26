@@ -1,0 +1,337 @@
+[
+  {
+    "id": "modular_ter_traction",
+    "name": "Modular TER Traction",
+    "branch": "rolling_stock",
+    "era": 1,
+    "tier": 1,
+    "costCash": 12000,
+    "costRp": 12,
+    "requires": [],
+    "description": "High-output roof-mounted traction packs unlock 6-car Régiolis and double-deck Regio 2N regional sets.",
+    "effects": {
+      "trainSpeedBonus": 0.04,
+      "fuelEfficiencyBonus": 0.06
+    }
+  },
+  {
+    "id": "continuous_welded_rail",
+    "name": "Continuous Welded Rail",
+    "branch": "civil",
+    "era": 1,
+    "tier": 1,
+    "costCash": 10000,
+    "costRp": 10,
+    "requires": [],
+    "description": "Thermite-welded rail corridors lower construction outlay and stretch practical segment spans.",
+    "effects": {
+      "trackCostMult": 0.92,
+      "maxTrackRangeBonus": 80
+    }
+  },
+  {
+    "id": "ter_cabin_refit",
+    "name": "TER Cabin Refit",
+    "branch": "experience",
+    "era": 1,
+    "tier": 1,
+    "costCash": 15000,
+    "costRp": 16,
+    "requires": [],
+    "description": "Acoustic glazing, power outlets, and ergonomic seating raise comfort and passenger yield.",
+    "effects": {
+      "trainComfortBonus": 5,
+      "fareYieldBonus": 0.04
+    }
+  },
+  {
+    "id": "etcs_level_1",
+    "name": "ETCS Level 1 Signaling",
+    "branch": "operations",
+    "era": 1,
+    "tier": 1,
+    "costCash": 18000,
+    "costRp": 20,
+    "requires": [],
+    "description": "Digital trackside balises streamline maintenance depots, expand stockpiles, and boost engineering RP.",
+    "effects": {
+      "warehouseBonus": 250,
+      "maintenanceCostMult": 0.94,
+      "rpMonthlyBonus": 4
+    }
+  },
+  {
+    "id": "regenerative_braking",
+    "name": "Regenerative Braking",
+    "branch": "rolling_stock",
+    "era": 1,
+    "tier": 2,
+    "costCash": 28000,
+    "costRp": 30,
+    "requires": ["modular_ter_traction"],
+    "description": "Feeding braking energy back into catenary cuts traction power draw and reduces mechanical brake wear.",
+    "effects": {
+      "fuelEfficiencyBonus": 0.08,
+      "trainReliabilityBonus": 0.02
+    }
+  },
+  {
+    "id": "intercity_200_upgrade",
+    "name": "InterCity 200 Corridors",
+    "branch": "rolling_stock",
+    "era": 2,
+    "tier": 2,
+    "costCash": 38000,
+    "costRp": 26,
+    "requires": ["modular_ter_traction", "continuous_welded_rail"],
+    "description": "Canted curves and 200 km/h homologation unlock Era 2 InterCity lines plus Coradia Liner, Regio 2N V200, and Sybic Corail.",
+    "effects": {
+      "unlockEra": 2,
+      "intercity200Unlock": true,
+      "trainSpeedBonus": 0.06
+    }
+  },
+  {
+    "id": "viaduct_modernization",
+    "name": "Viaduct Modernization",
+    "branch": "civil",
+    "era": 2,
+    "tier": 2,
+    "costCash": 46000,
+    "costRp": 40,
+    "requires": ["continuous_welded_rail"],
+    "description": "Reinforced steel-concrete bridge decks carry 200 km/h expresses smoothly over the Seine, Loire, and Rhône.",
+    "effects": {
+      "bridgeSpeedBonus": 0.08,
+      "trackCostMult": 0.93,
+      "maxTrackRangeBonus": 120
+    }
+  },
+  {
+    "id": "intercity_loco_traction",
+    "name": "Multi-System Loco Traction",
+    "branch": "rolling_stock",
+    "era": 2,
+    "tier": 3,
+    "costCash": 78000,
+    "costRp": 65,
+    "requires": ["intercity_200_upgrade"],
+    "description": "Cross-border 1.5 kV DC / 25 kV AC traction packs unlock the 6,400 kW Siemens Vectron Intercités consist.",
+    "effects": {
+      "trainReliabilityBonus": 0.03,
+      "fuelEfficiencyBonus": 0.07
+    }
+  },
+  {
+    "id": "oxygene_comfort_suites",
+    "name": "Oxygène Comfort Suites",
+    "branch": "experience",
+    "era": 2,
+    "tier": 3,
+    "costCash": 72000,
+    "costRp": 60,
+    "requires": ["ter_cabin_refit", "intercity_200_upgrade"],
+    "description": "Panoramic glazing, wide doors, and bistro zones unlock CAF Oxygène trainsets and raise terminal retail rents.",
+    "effects": {
+      "trainComfortBonus": 7,
+      "fareYieldBonus": 0.06,
+      "stationRentBonus": 0.12
+    }
+  },
+  {
+    "id": "etcs_level_2",
+    "name": "ETCS Level 2 Cab Signaling",
+    "branch": "operations",
+    "era": 2,
+    "tier": 3,
+    "costCash": 68000,
+    "costRp": 58,
+    "requires": ["etcs_level_1"],
+    "description": "GSM-R moving-block dispatch tightens headways, lifts reliability, and secures lower financing spreads.",
+    "effects": {
+      "boardingSpeedBonus": 0.14,
+      "trainReliabilityBonus": 0.03,
+      "loanRateBonus": 0.01,
+      "rpMonthlyBonus": 7
+    }
+  },
+  {
+    "id": "corsica_subsea_tunnel",
+    "name": "Mediterranean Subsea Tunnel",
+    "branch": "civil",
+    "era": 2,
+    "tier": 3,
+    "costCash": 95000,
+    "costRp": 75,
+    "requires": ["viaduct_modernization"],
+    "description": "Deep pressurized boring shields authorize direct subsea railway tunnels connecting mainland France to Corsica and England.",
+    "effects": {
+      "seaTunnelUnlock": true,
+      "mountainSpeedBonus": 0.1,
+      "maxTrackRangeBonus": 180
+    }
+  },
+  {
+    "id": "channel_tunnel_link",
+    "name": "Channel Tunnel Link",
+    "branch": "civil",
+    "era": 2,
+    "tier": 2,
+    "costCash": 65000,
+    "costRp": 42,
+    "requires": ["viaduct_modernization"],
+    "description": "Twin-bore 25 kV AC subsea certification under the Strait of Dover unlocks London–Paris Eurostar and Southern England routes.",
+    "effects": {
+      "seaTunnelUnlock": true,
+      "bridgeSpeedBonus": 0.05,
+      "maxTrackRangeBonus": 180
+    }
+  },
+  {
+    "id": "lgv_320_infrastructure",
+    "name": "LGV 320 High-Speed Lines",
+    "branch": "civil",
+    "era": 3,
+    "tier": 4,
+    "costCash": 155000,
+    "costRp": 115,
+    "requires": ["intercity_200_upgrade", "viaduct_modernization"],
+    "description": "Grade-separated 25 kV AC LGV trackwork unlocks Era 3 plus TGV Atlantique, TGV Réseau, and Frecciarossa 1000.",
+    "effects": {
+      "unlockEra": 3,
+      "lgv320Unlock": true,
+      "bridgeSpeedBonus": 0.06,
+      "maxTrackRangeBonus": 260
+    }
+  },
+  {
+    "id": "duplex_aluminum_shells",
+    "name": "Duplex Aluminum Carbodies",
+    "branch": "rolling_stock",
+    "era": 3,
+    "tier": 4,
+    "costCash": 185000,
+    "costRp": 135,
+    "requires": ["lgv_320_infrastructure", "intercity_loco_traction"],
+    "description": "Extruded double-deck aluminum shells maximize 320 km/h slot capacity, unlocking TGV Duplex and Euroduplex.",
+    "effects": {
+      "trainSpeedBonus": 0.05,
+      "fuelEfficiencyBonus": 0.08,
+      "trainComfortBonus": 4
+    }
+  },
+  {
+    "id": "lgv_inoui_lounges",
+    "name": "inOui Lounges & e-Ticketing",
+    "branch": "experience",
+    "era": 3,
+    "tier": 4,
+    "costCash": 168000,
+    "costRp": 125,
+    "requires": ["oxygene_comfort_suites", "lgv_320_infrastructure"],
+    "description": "Dedicated TGV departure gates, Grand Voyageur lounges, and onboard Wi-Fi drive premium fares and station rent.",
+    "effects": {
+      "trainComfortBonus": 8,
+      "fareYieldBonus": 0.09,
+      "boardingSpeedBonus": 0.16,
+      "stationRentBonus": 0.18
+    }
+  },
+  {
+    "id": "predictive_maintenance_iot",
+    "name": "Predictive Maintenance IoT",
+    "branch": "operations",
+    "era": 3,
+    "tier": 4,
+    "costCash": 162000,
+    "costRp": 120,
+    "requires": ["etcs_level_2"],
+    "description": "Bogie telemetry and automated inspection portals slash upkeep across Technicentres and expand bulk inventory.",
+    "effects": {
+      "maintenanceCostMult": 0.87,
+      "warehouseBonus": 350,
+      "loanRateBonus": 0.015,
+      "rpMonthlyBonus": 12
+    }
+  },
+  {
+    "id": "channel_velaro_integration",
+    "name": "16-Car Cross-Channel Consists",
+    "branch": "rolling_stock",
+    "era": 3,
+    "tier": 5,
+    "costCash": 245000,
+    "costRp": 175,
+    "requires": ["duplex_aluminum_shells", "corsica_subsea_tunnel"],
+    "description": "Dual-unit fire-certified high-speed integration unlocks the 902-seat Siemens Velaro e320 flagship.",
+    "effects": {
+      "trainSpeedBonus": 0.06,
+      "trainReliabilityBonus": 0.04,
+      "mountainSpeedBonus": 0.06
+    }
+  },
+  {
+    "id": "avelia_horizon_platform",
+    "name": "Avelia Horizon Platform",
+    "branch": "rolling_stock",
+    "era": 3,
+    "tier": 5,
+    "costCash": 265000,
+    "costRp": 190,
+    "requires": ["duplex_aluminum_shells", "predictive_maintenance_iot"],
+    "description": "Next-generation compact power cars and modular double-deck trailers unlock the ultra-efficient Alstom TGV M.",
+    "effects": {
+      "fuelEfficiencyBonus": 0.14,
+      "trainComfortBonus": 6,
+      "maintenanceCostMult": 0.9
+    }
+  },
+  {
+    "id": "slab_track_lgv_plus",
+    "name": "Ballastless Slab Track",
+    "branch": "civil",
+    "era": 3,
+    "tier": 5,
+    "costCash": 230000,
+    "costRp": 165,
+    "requires": ["lgv_320_infrastructure", "corsica_subsea_tunnel"],
+    "description": "Precast concrete slab track trims long-distance LGV construction cost and pushes network reach across all of France.",
+    "effects": {
+      "trackCostMult": 0.86,
+      "maxTrackRangeBonus": 340,
+      "bridgeSpeedBonus": 0.06
+    }
+  },
+  {
+    "id": "catenary_31kv_v150",
+    "name": "31 kV High-Tension Catenary (580 LGV)",
+    "branch": "civil",
+    "era": 3,
+    "tier": 5,
+    "costCash": 350000,
+    "costRp": 180,
+    "requires": ["lgv_320_infrastructure"],
+    "description": "Tensioned 31 kV record-spec catenary and ballast-free slab track unlock 580 LGV lines (full speed for Talgo 350/Avril, Velaro E/Novo, and TGV V150).",
+    "effects": {
+      "lgv580Unlock": true,
+      "trainSpeedBonus": 0.04,
+      "bridgeSpeedBonus": 0.04
+    }
+  },
+  {
+    "id": "maglev_620_guideway",
+    "name": "Superconducting Maglev Guideway (620 MGV)",
+    "branch": "civil",
+    "era": 3,
+    "tier": 5,
+    "costCash": 550000,
+    "costRp": 260,
+    "requires": ["catenary_31kv_v150"],
+    "description": "Dedicated elevated linear-synchronous-motor maglev guideway unlocks 620 MGV track plus the Transrapid Shanghai (431 km/h) and L0 Series (603 km/h) maglev trains.",
+    "effects": {
+      "mgv620Unlock": true,
+      "trainSpeedBonus": 0.05,
+      "bridgeSpeedBonus": 0.05
+    }
+  }
+]

@@ -1,0 +1,220 @@
+[
+  {
+    "id": "chapter_1",
+    "number": 1,
+    "title": "Premier TER",
+    "yearTarget": 2026,
+    "era": 1,
+    "summary": "Launch Hexagone Rail in Île-de-France with your first regional line, put a modern trainset into service, and turn an early profit.",
+    "rewardCash": 42000,
+    "rewardRp": 20,
+    "objectives": [
+      {
+        "id": "c1_first_track",
+        "type": "tracks_built",
+        "target": 1,
+        "label": "Build your first track segment from Paris"
+      },
+      {
+        "id": "c1_first_train",
+        "type": "trains_owned",
+        "target": 1,
+        "label": "Operate at least 1 regional train"
+      },
+      {
+        "id": "c1_passengers",
+        "type": "passengers_carried",
+        "target": 250,
+        "label": "Carry 250 passengers"
+      },
+      {
+        "id": "c1_profit",
+        "type": "cumulative_profit",
+        "target": 15000,
+        "label": "Earn $15,000 cumulative profit"
+      }
+    ]
+  },
+  {
+    "id": "chapter_2",
+    "number": 2,
+    "title": "Le Bassin Parisien",
+    "yearTarget": 2027,
+    "era": 1,
+    "summary": "Span the Seine and Loire rivers, branch outward into neighboring French regions, and modernize your main passenger terminal.",
+    "rewardCash": 85000,
+    "rewardRp": 38,
+    "objectives": [
+      {
+        "id": "c2_crossings",
+        "type": "bridges_or_tunnels",
+        "target": 2,
+        "label": "Build 2 river bridges or tunnels"
+      },
+      {
+        "id": "c2_cities",
+        "type": "cities_connected",
+        "target": 5,
+        "label": "Connect 5 French cities"
+      },
+      {
+        "id": "c2_regions",
+        "type": "continents_connected",
+        "target": 3,
+        "label": "Serve 3 French regions"
+      },
+      {
+        "id": "c2_station",
+        "type": "station_level",
+        "target": 2,
+        "label": "Upgrade a station to Gare Régionale (Lv 2)"
+      }
+    ]
+  },
+  {
+    "id": "chapter_3",
+    "number": 3,
+    "title": "Corridors InterCity 200",
+    "yearTarget": 2028,
+    "era": 2,
+    "summary": "Upgrade mainlines to 200 km/h standards, introduce InterCity rolling stock, and hire experienced specialists across your network.",
+    "rewardCash": 165000,
+    "rewardRp": 65,
+    "objectives": [
+      {
+        "id": "c3_ic_train",
+        "type": "era_train_owned",
+        "target": 1,
+        "era": 2,
+        "label": "Operate an InterCity 200 trainset"
+      },
+      {
+        "id": "c3_cities",
+        "type": "cities_connected",
+        "target": 10,
+        "label": "Connect 10 French cities"
+      },
+      {
+        "id": "c3_techs",
+        "type": "techs_researched",
+        "target": 5,
+        "label": "Research 5 technologies"
+      },
+      {
+        "id": "c3_staff",
+        "type": "staff_hired",
+        "target": 6,
+        "label": "Hire 6 rail specialists"
+      }
+    ]
+  },
+  {
+    "id": "chapter_4",
+    "number": 4,
+    "title": "La Grande Concurrence",
+    "yearTarget": 2030,
+    "era": 2,
+    "summary": "Win open-access market share against Flèche Sud, RailLibre, and Horizon LGV while delivering public mobility tenders.",
+    "rewardCash": 290000,
+    "rewardRp": 95,
+    "objectives": [
+      {
+        "id": "c4_contracts",
+        "type": "contracts_completed",
+        "target": 2,
+        "label": "Complete 2 mobility contracts"
+      },
+      {
+        "id": "c4_market",
+        "type": "materials_traded",
+        "target": 180,
+        "label": "Trade 180 material units"
+      },
+      {
+        "id": "c4_trains",
+        "type": "trains_owned",
+        "target": 6,
+        "label": "Own 6 active trains"
+      },
+      {
+        "id": "c4_share",
+        "type": "contested_route_share",
+        "target": 1,
+        "label": "Lead passenger share on a contested route"
+      }
+    ]
+  },
+  {
+    "id": "chapter_5",
+    "number": 5,
+    "title": "Naissance des LGV",
+    "yearTarget": 2032,
+    "era": 3,
+    "summary": "Construct dedicated 320 km/h high-speed LGV backbones, roll out flagship TGVs, and connect a majority of France's regions.",
+    "rewardCash": 540000,
+    "rewardRp": 145,
+    "objectives": [
+      {
+        "id": "c5_lgv",
+        "type": "lgv_built",
+        "target": 2,
+        "label": "Build 2 LGV 320 high-speed segments"
+      },
+      {
+        "id": "c5_hsr",
+        "type": "era_train_owned",
+        "target": 1,
+        "era": 3,
+        "label": "Operate a 300–320 km/h High-Speed train"
+      },
+      {
+        "id": "c5_regions",
+        "type": "continents_connected",
+        "target": 8,
+        "label": "Serve 8 French regions"
+      },
+      {
+        "id": "c5_passengers",
+        "type": "passengers_carried",
+        "target": 6500,
+        "label": "Carry 6,500 cumulative passengers"
+      }
+    ]
+  },
+  {
+    "id": "chapter_6",
+    "number": 6,
+    "title": "L'Hexagone Uni",
+    "yearTarget": 2035,
+    "era": 3,
+    "summary": "Complete the modern French national grid: all 13 regions including Corsica linked by rail, an LGV backbone humming, and premier valuation.",
+    "rewardCash": 1100000,
+    "rewardRp": 240,
+    "objectives": [
+      {
+        "id": "c6_regions",
+        "type": "continents_connected",
+        "target": 13,
+        "label": "Connect all 13 French regions (incl. Corsica)"
+      },
+      {
+        "id": "c6_lgv",
+        "type": "lgv_built",
+        "target": 6,
+        "label": "Build 6 LGV 320 high-speed segments"
+      },
+      {
+        "id": "c6_cities",
+        "type": "cities_connected",
+        "target": 26,
+        "label": "Connect 26 French cities"
+      },
+      {
+        "id": "c6_net_worth",
+        "type": "net_worth",
+        "target": 2400000,
+        "label": "Reach $2,400,000 net worth"
+      }
+    ]
+  }
+]

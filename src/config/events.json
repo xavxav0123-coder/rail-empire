@@ -1,0 +1,187 @@
+[
+  {
+    "id": "storm_alpine_blizzard",
+    "kind": "storm",
+    "title": "Alpine Blizzard",
+    "description": "Heavy snow across eastern mountain corridors slows trains and increases heating energy draw.",
+    "durationMonths": 4,
+    "weight": 10,
+    "minEra": 1,
+    "weatherType": "blizzard",
+    "speedMult": 0.72,
+    "fuelMult": 1.28
+  },
+  {
+    "id": "storm_mistral",
+    "kind": "storm",
+    "title": "Mistral Windstorm",
+    "description": "Fierce north winds sweep down the Rhône Valley, triggering speed advisories on overhead catenary.",
+    "durationMonths": 3,
+    "weight": 10,
+    "minEra": 1,
+    "weatherType": "sandstorm",
+    "speedMult": 0.78,
+    "fuelMult": 1.22
+  },
+  {
+    "id": "storm_atlantic_gale",
+    "kind": "storm",
+    "title": "Atlantic Gale",
+    "description": "Coastal winter depressions batter western viaducts and impose cautious speeds along exposed lines.",
+    "durationMonths": 3,
+    "weight": 8,
+    "minEra": 2,
+    "weatherType": "hurricane",
+    "speedMult": 0.68,
+    "fuelMult": 1.32
+  },
+  {
+    "id": "storm_med_squall",
+    "kind": "storm",
+    "title": "Mediterranean Squall",
+    "description": "Intense Cévenol downpours soak southern embankments and slow regional and coastal traffic.",
+    "durationMonths": 4,
+    "weight": 10,
+    "minEra": 1,
+    "weatherType": "monsoon",
+    "speedMult": 0.76,
+    "fuelMult": 1.18
+  },
+  {
+    "id": "market_electricity_surge",
+    "kind": "market",
+    "title": "Electricity Surge",
+    "description": "Peak grid demand spikes wholesale traction power prices and lifts industrial electronics slightly.",
+    "durationMonths": 6,
+    "weight": 8,
+    "minEra": 2,
+    "materialMultipliers": {
+      "fuel": 1.95,
+      "electronics": 1.12
+    }
+  },
+  {
+    "id": "market_steel_shortage",
+    "kind": "market",
+    "title": "Steel Shortage",
+    "description": "European mill maintenance limits rolled rail supply, pushing steel and ballast stone prices higher.",
+    "durationMonths": 6,
+    "weight": 9,
+    "minEra": 1,
+    "materialMultipliers": {
+      "steel": 1.72,
+      "stone": 1.14
+    }
+  },
+  {
+    "id": "market_concrete_surplus",
+    "kind": "market",
+    "title": "Concrete Surplus",
+    "description": "Expanded quarry capacity floods the French market with discounted crushed ballast, concrete, and rebar.",
+    "durationMonths": 6,
+    "weight": 11,
+    "minEra": 1,
+    "materialMultipliers": {
+      "stone": 0.62,
+      "steel": 0.85
+    }
+  },
+  {
+    "id": "market_signal_chip_crunch",
+    "kind": "market",
+    "title": "Signal Chip Crunch",
+    "description": "Global semiconductor backlogs inflate prices for ETCS balises and onboard traction inverters.",
+    "durationMonths": 6,
+    "weight": 8,
+    "minEra": 3,
+    "materialMultipliers": {
+      "electronics": 1.82
+    }
+  },
+  {
+    "id": "market_copper_boom",
+    "kind": "market",
+    "title": "Copper & Cable Boom",
+    "description": "Surging European supply cuts overhead catenary wire, relay electronics, and sleeper timber prices.",
+    "durationMonths": 6,
+    "weight": 10,
+    "minEra": 2,
+    "materialMultipliers": {
+      "electronics": 0.65,
+      "wood": 0.78
+    }
+  },
+  {
+    "id": "festival_tour_de_france",
+    "kind": "festival",
+    "title": "Tour de France",
+    "description": "Cycling fans pack TER and InterCity trains heading to the host stage city for race week.",
+    "durationMonths": 4,
+    "weight": 10,
+    "minEra": 1,
+    "demandMult": 2.8
+  },
+  {
+    "id": "festival_cannes",
+    "kind": "festival",
+    "title": "Festival de Cannes",
+    "description": "International film crews and travelers surge southward toward the Côte d'Azur rail corridor.",
+    "durationMonths": 4,
+    "weight": 9,
+    "minEra": 1,
+    "demandMult": 2.5
+  },
+  {
+    "id": "festival_lyon_lumieres",
+    "kind": "festival",
+    "title": "Fête des Lumières Lyon",
+    "description": "Millions gather for luminous projections across Lyon, driving soaring weekend ridership.",
+    "durationMonths": 4,
+    "weight": 10,
+    "minEra": 1,
+    "demandMult": 2.6
+  },
+  {
+    "id": "festival_paris_expo",
+    "kind": "festival",
+    "title": "Paris Expo",
+    "description": "A flagship trade and culture summit brings record domestic and European arrivals into Paris.",
+    "durationMonths": 5,
+    "weight": 9,
+    "minEra": 2,
+    "demandMult": 2.9
+  },
+  {
+    "id": "contract_sncf_corridor",
+    "kind": "contract",
+    "title": "SNCF Contract: Connect Corridor",
+    "description": "Establish a direct passenger link between the designated pair before deadline to win a state bonus.",
+    "durationMonths": 14,
+    "weight": 11,
+    "minEra": 1,
+    "contractGoalType": "connect_pair",
+    "contractRewardBase": 58000
+  },
+  {
+    "id": "contract_regional_tender",
+    "kind": "contract",
+    "title": "Regional Mobility Tender",
+    "description": "Carry the target passenger volume out of a priority regional hub to collect a public-service subsidy.",
+    "durationMonths": 12,
+    "weight": 10,
+    "minEra": 1,
+    "contractGoalType": "carry_from_city",
+    "contractRewardBase": 48000
+  },
+  {
+    "id": "contract_alpine_viaduct",
+    "kind": "contract",
+    "title": "Alpine Viaduct Grant",
+    "description": "Construct a new river or valley bridge segment to secure a national civil-engineering grant.",
+    "durationMonths": 16,
+    "weight": 9,
+    "minEra": 1,
+    "contractGoalType": "build_bridge",
+    "contractRewardBase": 76000
+  }
+]
