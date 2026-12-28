@@ -807,6 +807,55 @@ export function getTrainSvg(
       break;
     }
 
+    case 'tgv_m_plus': {
+      // Fictional TGV M+ flagship (390 km/h) — silver, white, obsidian black & gold double-deck Avelia Horizon
+      const sec = cleanColor(secondaryColor, '#F8FAFC');
+      const stripe = cleanColor(stripeColor, '#D4AF37');
+      body = [
+        catenaryWire(3.6),
+        railTrackBase(),
+        singleArmPantograph(64, 15.8, 3.6, 1, true, true),
+        shroudedWheelPair(16, 45.2, 3.1, 4.4),
+        shroudedWheelPair(51, 45.2, 3.1, 4.4),
+        shroudedWheelPair(66, 45.2, 3.1, 4.4),
+        shroudedWheelPair(98, 45.2, 3.1, 4.4),
+        `<rect x="49.2" y="16.4" width="4.2" height="25.2" fill="#090D14" />`,
+        // Left double-deck coach: white upper body, metallic silver roof/mid panels, black panoramic glazing, gold trim
+        `<path d="M4 15.2 C4 13.4 6 12.8 8.8 12.8 H49.6 V42.2 H4 Z" fill="${sec}" stroke="#0F172A" stroke-width="1.2" />`,
+        `<path d="M4.6 13.4 H49 V16 H4.6 Z" fill="#CBD5E1" />`,
+        `<rect x="5" y="16.4" width="43.5" height="6.2" rx="1.2" fill="#0F172A" />`,
+        `<rect x="7" y="17.2" width="11" height="4.5" rx="0.5" fill="${GLASS_DARK}" />`,
+        `<rect x="20" y="17.2" width="11" height="4.5" rx="0.5" fill="${GLASS_DARK}" />`,
+        `<rect x="33" y="17.2" width="12.5" height="4.5" rx="0.5" fill="${GLASS_DARK}" />`,
+        // Silver-black-gold waist livery
+        `<rect x="4.6" y="24.0" width="44.4" height="1.8" fill="#94A3B8" />`,
+        `<rect x="4.6" y="25.8" width="44.4" height="1.6" fill="${accent}" />`,
+        `<rect x="4.6" y="27.4" width="44.4" height="1.4" fill="${stripe}" />`,
+        `<rect x="5" y="29.4" width="43.5" height="5.8" rx="1.2" fill="#0F172A" />`,
+        `<rect x="7" y="30.2" width="11" height="4.1" rx="0.5" fill="${GLASS_DARK}" />`,
+        `<rect x="20" y="30.2" width="11" height="4.1" rx="0.5" fill="${GLASS_DARK}" />`,
+        `<rect x="33" y="30.2" width="12.5" height="4.1" rx="0.5" fill="${GLASS_DARK}" />`,
+        `<rect x="4.5" y="38.2" width="44.5" height="3.8" fill="${accent}" />`,
+        `<rect x="4.5" y="37.2" width="44.5" height="1.0" fill="${stripe}" />`,
+        // Right sculpted TGV M+ power car: white/silver upper, black fighter slash & gold racing bands
+        `<path d="M53 15.8 H87.5 C98 15.8 106.2 21.8 112.2 29.8 C115.6 34.4 117.2 37.2 115.8 39.8 C114.2 42 110.2 42.2 105.5 42.2 H53 Z" fill="${sec}" stroke="#0F172A" stroke-width="1.25" stroke-linejoin="round" />`,
+        `<path d="M54 15.8 L57 13.8 H71 L74 15.8 Z" fill="#94A3B8" stroke="#0F172A" stroke-width="0.65" />`,
+        `<path d="M53.5 16.2 H86 L92 20.4 H53.5 Z" fill="#CBD5E1" opacity="0.85" />`,
+        // Bold black diagonal aero slash framed in gleaming gold
+        `<path d="M53.5 23.2 H75 L92 34.6 H115.5 L114.8 38.6 H85.5 L66.5 27.6 H53.5 Z" fill="${accent}" />`,
+        `<path d="M53.5 22.8 H75.4 L92.6 34.2 H115.2" fill="none" stroke="${stripe}" stroke-width="1.35" />`,
+        `<path d="M53.5 27.8 H66.4 L85.5 38.6 H114.4" fill="none" stroke="${stripe}" stroke-width="1.35" />`,
+        // Black aero lower skirt & subtle M+ gold badge
+        `<path d="M53.5 39 H114.6 Q112 41.8 105.5 41.9 H53.5 Z" fill="#0B0F17" />`,
+        `<text x="64" y="21.8" font-family="system-ui, sans-serif" font-size="4.8" font-weight="800" fill="${accent}" letter-spacing="0.3">M+</text>`,
+        `<path d="M84.2 18.2 H94.8 C101.8 20.6 107 25.2 110.6 30.8 L93.2 28.4 C87.8 27.6 84.8 26.8 84.2 23.5 Z" fill="#090D14" stroke="${stripe}" stroke-width="0.7" />`,
+        `<path d="M90.5 19.2 C97.2 21.2 102.8 24.8 106.8 29.2 L94.8 27.4 Z" fill="${GLASS_DARK}" />`,
+        `<line x1="94.5" y1="20.6" x2="102.2" y2="27.2" stroke="#FDE68A" stroke-width="1.2" stroke-linecap="round" opacity="0.86" />`,
+        `<path d="M107.8 32.6 L114 35.2 L112.4 36.2 L106.8 33.8 Z" fill="#FEF08A" stroke="#0F172A" stroke-width="0.4" />`,
+      ].join('');
+      break;
+    }
+
     case 'velaro_e320': {
       // Siemens Velaro e320 / Eurostar — streamlined dolphin nose + bold yellow-navy stripe!
       const sec = cleanColor(secondaryColor, '#E6ECF2');
@@ -1565,9 +1614,9 @@ export function getTrainSvg(
     }
 
     case 'agv_575': {
-      // Alstom AGV 575 (.italo ETR 575) — unmistakable Ferrari deep amaranth-crimson full body with cream/gold trim
-      const sec = cleanColor(secondaryColor, '#FFFBEB');
-      const stripe = cleanColor(stripeColor, '#D4AF37');
+      // Alstom AGV 575 (.italo ETR 575) — dark amaranth-red body with gleaming gold trim and .italo lettering
+      const roof = cleanColor(secondaryColor, '#520812');
+      const stripe = cleanColor(stripeColor, '#F5C542');
       body = [
         catenaryWire(4.4),
         railTrackBase(),
@@ -1576,26 +1625,30 @@ export function getTrainSvg(
         shroudedWheelPair(46.8, 45.2, 3.1, 4.4),
         shroudedWheelPair(64.5, 45.2, 3.1, 4.4),
         shroudedWheelPair(94.5, 45.2, 3.1, 4.4),
-        `<rect x="44.2" y="19.4" width="5.2" height="21.6" fill="${ESPRESSO_DEEP}" stroke="${ESPRESSO}" stroke-width="0.6" />`,
-        // Left articulated coach — full amaranth crimson
+        `<rect x="44.2" y="19.4" width="5.2" height="21.6" fill="#2A050A" stroke="${ESPRESSO}" stroke-width="0.6" />`,
+        // Left articulated coach — dark red with deep maroon roof & gold twin trim
         `<path d="M4 20.6 Q4 18.8 6.8 18.8 H45 V42 H4 Z" fill="${accent}" stroke="${ESPRESSO}" stroke-width="1.2" />`,
-        `<rect x="4.5" y="18.8" width="40" height="2.2" fill="#7F1D1D" />`,
-        `<rect x="4.5" y="23" width="40" height="6.8" fill="#1C1917" />`,
+        `<rect x="4.5" y="18.8" width="40" height="2.4" fill="${roof}" />`,
+        `<rect x="4.5" y="23" width="40" height="6.8" fill="#1C1014" />`,
         `<rect x="6.5" y="24.2" width="9" height="4.4" rx="0.7" fill="${GLASS_DARK}" />`,
         `<rect x="17.5" y="24.2" width="9" height="4.4" rx="0.7" fill="${GLASS_DARK}" />`,
         `<rect x="28.5" y="24.2" width="9" height="4.4" rx="0.7" fill="${GLASS_DARK}" />`,
-        `<rect x="4.5" y="30.8" width="40" height="1.5" fill="${sec}" />`,
-        `<rect x="4.5" y="32.4" width="40" height="1.4" fill="${stripe}" />`,
-        // Right sculpted AGV cab car (passenger windows continue right behind the driver!)
+        `<rect x="4.5" y="30.6" width="40" height="1.2" fill="${stripe}" />`,
+        `<text x="12.5" y="39.2" font-family="system-ui, sans-serif" font-size="7.2" font-weight="800" font-style="italic" fill="${stripe}" letter-spacing="0.2">.italo</text>`,
+        `<rect x="4.5" y="40.3" width="40" height="1.1" fill="${stripe}" opacity="0.88" />`,
+        // Right sculpted AGV cab car — dark red with gold lettering & sweeping gold flank accent
         `<path d="M49 18.8 H85 C97.5 18.8 110 27.6 116 36 C117.2 37.8 116 41.2 112.4 42 H49 Z" fill="${accent}" stroke="${ESPRESSO}" stroke-width="1.25" stroke-linejoin="round" />`,
-        `<rect x="52" y="23" width="22" height="6.8" fill="#1C1917" />`,
+        `<path d="M49.5 19.2 H84.5 L88 21.4 H49.5 Z" fill="${roof}" />`,
+        `<rect x="52" y="23" width="22" height="6.8" fill="#1C1014" />`,
         `<rect x="54.5" y="24.2" width="8" height="4.4" rx="0.7" fill="${GLASS_DARK}" />`,
         `<rect x="64.5" y="24.2" width="8" height="4.4" rx="0.7" fill="${GLASS_DARK}" />`,
-        `<path d="M49.5 30.8 H101 L113.5 36.2 H49.5 Z" fill="${sec}" />`,
-        `<path d="M49.5 32.4 H104 L114.2 38 H49.5 Z" fill="${stripe}" />`,
-        `<path d="M84.5 20.6 L102 29.6 L87.5 29.8 Z" fill="#15222E" stroke="${ESPRESSO}" stroke-width="0.85" stroke-linejoin="round" />`,
-        `<line x1="88.5" y1="22.8" x2="97.2" y2="27.8" stroke="${GLASS_SHINE}" stroke-width="1.15" stroke-linecap="round" opacity="0.78" />`,
-        `<circle cx="110.2" cy="35" r="1.45" fill="${PARCHMENT_BRIGHT}" stroke="${ESPRESSO}" stroke-width="0.45" />`,
+        `<path d="M49.5 30.6 H100.5 L113.8 36.2 L113.2 37.4 L100 32.0 H49.5 Z" fill="${stripe}" opacity="0.96" />`,
+        `<path d="M49.5 32.6 H99 L112.4 38.2" fill="none" stroke="${stripe}" stroke-width="0.9" opacity="0.82" />`,
+        `<text x="53.5" y="39.2" font-family="system-ui, sans-serif" font-size="6.4" font-weight="800" font-style="italic" fill="${stripe}" letter-spacing="0.2">.italo</text>`,
+        `<path d="M49.5 40.3 H111.6" fill="none" stroke="${stripe}" stroke-width="1.0" opacity="0.88" />`,
+        `<path d="M84.5 20.6 L102 29.6 L87.5 29.8 Z" fill="#15222E" stroke="${stripe}" stroke-width="0.65" stroke-linejoin="round" />`,
+        `<line x1="88.5" y1="22.8" x2="97.2" y2="27.8" stroke="#FDE68A" stroke-width="1.15" stroke-linecap="round" opacity="0.82" />`,
+        `<circle cx="110.2" cy="35" r="1.45" fill="#FEF08A" stroke="${ESPRESSO}" stroke-width="0.45" />`,
       ].join('');
       break;
     }
@@ -1779,6 +1832,299 @@ export function getTrainSvg(
       ].join('');
       break;
     }
+
+    case 'etr_610': {
+      // Alstom ETR 610 EuroCity / SBB RABe 503 "Astoro" New Pendolino — sleek tilting Giugiaro silver-white nose with red chevron
+      const sec = cleanColor(secondaryColor, '#F1F5F9');
+      const stripe = cleanColor(stripeColor, '#DC2626');
+      body = [
+        catenaryWire(4.4),
+        railTrackBase(),
+        singleArmPantograph(30, 17.8, 4.4, 1, true, true),
+        shroudedWheelPair(17, 45.2, 3.0, 4.4),
+        shroudedWheelPair(46.8, 45.2, 3.0, 4.4),
+        shroudedWheelPair(64.8, 45.2, 3.0, 4.4),
+        shroudedWheelPair(94.8, 45.2, 3.0, 4.4),
+        `<rect x="44.2" y="19.6" width="4.8" height="21.8" fill="${ESPRESSO_DEEP}" />`,
+        // Left tilting Pendolino coach (tall panoramic glass + red waist stripe)
+        `<path d="M4 21.4 Q4 19 6.8 19 H45 V42 H4 Z" fill="${sec}" stroke="${ESPRESSO}" stroke-width="1.15" />`,
+        `<rect x="4.5" y="19" width="40" height="2.2" fill="#94A3B8" />`,
+        `<rect x="4.5" y="23.4" width="40" height="7.4" fill="#1E293B" />`,
+        `<rect x="6.5" y="24.5" width="9.5" height="5.2" rx="0.8" fill="${GLASS_DARK}" />`,
+        `<rect x="18" y="24.5" width="9.5" height="5.2" rx="0.8" fill="${GLASS_DARK}" />`,
+        `<rect x="29.5" y="24.5" width="9.5" height="5.2" rx="0.8" fill="${GLASS_DARK}" />`,
+        `<rect x="4.5" y="33.4" width="40" height="2.8" fill="${stripe}" />`,
+        `<rect x="4.5" y="36.2" width="40" height="1.2" fill="${accent}" />`,
+        // Right Giugiaro Pendolino swept nose
+        `<path d="M48.8 19 H82 C95 19.2 108 26.8 115.6 35.8 C117.2 37.8 116 41.4 112.4 42 H48.8 Z" fill="${sec}" stroke="${ESPRESSO}" stroke-width="1.2" stroke-linejoin="round" />`,
+        `<path d="M49.2 19 H81 L89.5 23.4 H49.2 Z" fill="#94A3B8" />`,
+        `<rect x="52" y="23.4" width="22" height="7.4" fill="#1E293B" />`,
+        `<rect x="54" y="24.5" width="8" height="5.2" rx="0.7" fill="${GLASS_DARK}" />`,
+        `<rect x="64" y="24.5" width="8" height="5.2" rx="0.7" fill="${GLASS_DARK}" />`,
+        `<path d="M49.2 33.4 H103 L113.8 36.8 H49.2 Z" fill="${stripe}" />`,
+        `<path d="M49.2 36.2 H112 L114.6 38.6 H49.2 Z" fill="${accent}" />`,
+        `<path d="M81 20.6 C91 22 97.8 27 102.4 30.8 H85 Z" fill="#0F172A" stroke="${ESPRESSO}" stroke-width="0.8" stroke-linejoin="round" />`,
+        `<line x1="84.5" y1="22.8" x2="96.2" y2="29" stroke="${GLASS_SHINE}" stroke-width="1.15" stroke-linecap="round" opacity="0.78" />`,
+        `<circle cx="110.2" cy="35.2" r="1.4" fill="#FEF08A" stroke="${ESPRESSO}" stroke-width="0.45" />`,
+      ].join('');
+      break;
+    }
+
+    case 'sbb_giruno': {
+      // Stadler Giruno (SBB RABe 501 / EC250) — crisp white body, black window band, Swiss red doors & nose mask
+      const sec = cleanColor(secondaryColor, '#FFFFFF');
+      const stripe = cleanColor(stripeColor, '#E11D48');
+      body = [
+        catenaryWire(4.4),
+        railTrackBase(),
+        singleArmPantograph(31, 17.8, 4.4, 1, true, true),
+        shroudedWheelPair(16, 45.2, 3.0, 4.4),
+        shroudedWheelPair(46.8, 45.2, 3.0, 4.4),
+        shroudedWheelPair(64.5, 45.2, 3.0, 4.4),
+        shroudedWheelPair(94.5, 45.2, 3.0, 4.4),
+        `<rect x="44.2" y="19.6" width="4.8" height="22" fill="#334155" />`,
+        // Left low-floor articulated Swiss coach + red entry door
+        `<path d="M4 21.6 Q4 19.2 6.8 19.2 H45 V42.2 H4 Z" fill="${sec}" stroke="${ESPRESSO}" stroke-width="1.15" />`,
+        `<rect x="4.5" y="19.2" width="40" height="2.4" fill="${accent}" />`,
+        `<rect x="4.5" y="23.8" width="40" height="6.6" fill="#1F2937" />`,
+        `<rect x="6.2" y="24.8" width="8.5" height="4.6" rx="0.6" fill="${GLASS_DARK}" />`,
+        `<rect x="16.2" y="24.8" width="8.5" height="4.6" rx="0.6" fill="${GLASS_DARK}" />`,
+        `<rect x="33.5" y="24.8" width="8.5" height="4.6" rx="0.6" fill="${GLASS_DARK}" />`,
+        // Signature SBB red low-floor door
+        `<rect x="26" y="24.2" width="5.8" height="17.2" rx="0.5" fill="${stripe}" stroke="${ESPRESSO}" stroke-width="0.5" />`,
+        `<rect x="27.2" y="26.2" width="3.4" height="5.5" rx="0.4" fill="${GLASS_DARK}" />`,
+        `<rect x="4.5" y="34.2" width="21.5" height="1.5" fill="${stripe}" />`,
+        `<rect x="31.8" y="34.2" width="12.7" height="1.5" fill="${stripe}" />`,
+        // Right distinctive stepped Giruno nose with bold red cheek trim
+        `<path d="M48.8 19.2 H83 C95 19.4 106 25.5 113.5 34.4 C115.6 36.8 115.4 41.2 111.8 42.2 H48.8 Z" fill="${sec}" stroke="${ESPRESSO}" stroke-width="1.2" stroke-linejoin="round" />`,
+        `<rect x="49.2" y="19.2" width="33" height="2.4" fill="${accent}" />`,
+        `<rect x="52" y="23.8" width="22" height="6.6" fill="#1F2937" />`,
+        `<rect x="54" y="24.8" width="7.8" height="4.6" rx="0.6" fill="${GLASS_DARK}" />`,
+        `<rect x="64" y="24.8" width="7.8" height="4.6" rx="0.6" fill="${GLASS_DARK}" />`,
+        // Iconic red nose front stripe & Swiss cross badge
+        `<path d="M49.2 34.2 H99 L113.8 36.6 V39.4 H49.2 Z" fill="${stripe}" />`,
+        `<path d="M84 20.6 C92.5 22 98.8 27 103.5 31 H87 Z" fill="#111827" stroke="${ESPRESSO}" stroke-width="0.85" stroke-linejoin="round" />`,
+        `<line x1="87.5" y1="22.8" x2="97.2" y2="28.8" stroke="${GLASS_SHINE}" stroke-width="1.1" stroke-linecap="round" opacity="0.8" />`,
+        `<rect x="103.8" y="34.9" width="2.4" height="0.8" fill="#FFFFFF" />`,
+        `<rect x="104.6" y="34.1" width="0.8" height="2.4" fill="#FFFFFF" />`,
+        `<circle cx="110.4" cy="34.8" r="1.4" fill="#FFFFFF" stroke="${ESPRESSO}" stroke-width="0.45" />`,
+      ].join('');
+      break;
+    }
+
+    case 'ice_1': {
+      // DB ICE 1 (Class 401) — unmistakable raised-roof restaurant coach + sturdy windowless power car + DB traffic-red stripe!
+      const sec = cleanColor(secondaryColor, '#F8FAFC');
+      const stripe = cleanColor(stripeColor, '#C8102E');
+      body = [
+        catenaryWire(4.4),
+        railTrackBase(),
+        singleArmPantograph(64, 17.8, 4.4, 1, true, true),
+        shroudedWheelPair(16, 45.2, 3.1, 4.4),
+        shroudedWheelPair(46.8, 45.2, 3.1, 4.4),
+        shroudedWheelPair(64.5, 45.2, 3.1, 4.4),
+        shroudedWheelPair(94.5, 45.2, 3.1, 4.4),
+        `<rect x="44.2" y="19.8" width="4.8" height="21.8" fill="${ESPRESSO_DEEP}" />`,
+        // Left signature RAISED-ROOF ICE 1 BordRestaurant coach!
+        `<path d="M4 17.2 Q4 15 6.8 15 H42.5 Q45 15 45 17.2 V42 H4 Z" fill="${sec}" stroke="${ESPRESSO}" stroke-width="1.2" />`,
+        `<rect x="4.5" y="15.8" width="40" height="2.2" fill="#CBD5E1" />`,
+        `<rect x="4.5" y="21.8" width="40" height="6.8" fill="#1E293B" />`,
+        `<rect x="6.5" y="22.8" width="10" height="4.8" rx="0.6" fill="${GLASS_DARK}" />`,
+        `<rect x="19" y="22.8" width="10" height="4.8" rx="0.6" fill="${GLASS_DARK}" />`,
+        `<rect x="31.5" y="22.8" width="10" height="4.8" rx="0.6" fill="${GLASS_DARK}" />`,
+        // Classic DB traffic-red horizontal stripe
+        `<rect x="4.5" y="31.4" width="40" height="3.2" fill="${stripe}" />`,
+        // Right sturdy windowless Class 401 power car (rounded blunt nose)
+        `<path d="M48.8 18.8 H88 C99 18.8 109.2 25.4 114.2 33.8 C115.8 36.6 115.4 41.2 111.6 42 H48.8 Z" fill="${sec}" stroke="${ESPRESSO}" stroke-width="1.25" stroke-linejoin="round" />`,
+        // Cooling louver grilles on machinery side (no passenger windows!)
+        `<rect x="55" y="22" width="18" height="4.8" rx="0.6" fill="#CBD5E1" stroke="#64748B" stroke-width="0.6" />`,
+        `<line x1="57" y1="24.4" x2="71" y2="24.4" stroke="#64748B" stroke-width="0.6" />`,
+        `<path d="M49.2 31.4 H112 L114 34.6 H49.2 Z" fill="${stripe}" />`,
+        `<path d="M89.5 20.6 C96.5 21.8 102 26.2 105.5 30 H92 Z" fill="#1E293B" stroke="${ESPRESSO}" stroke-width="0.85" stroke-linejoin="round" />`,
+        `<line x1="93" y1="22.6" x2="100.8" y2="28" stroke="${GLASS_SHINE}" stroke-width="1.15" stroke-linecap="round" opacity="0.76" />`,
+        `<circle cx="110" cy="36.4" r="1.5" fill="#FEF08A" stroke="${ESPRESSO}" stroke-width="0.45" />`,
+      ].join('');
+      break;
+    }
+
+    case 'ice_4': {
+      // DB ICE 4 (Class 412 XXL 13-car) — angular modern wedge nose, crisp green/red climate stripe, full-length windows
+      const sec = cleanColor(secondaryColor, '#FFFFFF');
+      const stripe = cleanColor(stripeColor, '#C8102E');
+      body = [
+        catenaryWire(4.4),
+        railTrackBase(),
+        singleArmPantograph(32, 17.8, 4.4, 1, true, true),
+        shroudedWheelPair(16, 45.2, 3.0, 4.4),
+        shroudedWheelPair(46.8, 45.2, 3.0, 4.4),
+        shroudedWheelPair(64.5, 45.2, 3.0, 4.4),
+        shroudedWheelPair(94.5, 45.2, 3.0, 4.4),
+        `<rect x="44.2" y="19.6" width="4.8" height="22" fill="${ESPRESSO_DEEP}" />`,
+        // Left modern flat-roof coach
+        `<path d="M4 20.8 Q4 18.8 6.5 18.8 H45 V42 H4 Z" fill="${sec}" stroke="${ESPRESSO}" stroke-width="1.15" />`,
+        `<rect x="4.5" y="23.2" width="40" height="6.8" fill="#0F172A" />`,
+        `<rect x="6.5" y="24.2" width="9.5" height="4.8" rx="0.6" fill="${GLASS_DARK}" />`,
+        `<rect x="18" y="24.2" width="9.5" height="4.8" rx="0.6" fill="${GLASS_DARK}" />`,
+        `<rect x="29.5" y="24.2" width="9.5" height="4.8" rx="0.6" fill="${GLASS_DARK}" />`,
+        `<rect x="4.5" y="32.2" width="40" height="2.8" fill="${stripe}" />`,
+        // Right angular blunt-prow Class 412 driving car
+        `<path d="M48.8 18.8 H86 C96 19 106.5 24 114.2 33.4 C115.6 35.6 115.4 41.2 111.4 42 H48.8 Z" fill="${sec}" stroke="${ESPRESSO}" stroke-width="1.2" stroke-linejoin="round" />`,
+        `<rect x="52" y="23.2" width="24" height="6.8" fill="#0F172A" />`,
+        `<rect x="54" y="24.2" width="8.5" height="4.8" rx="0.6" fill="${GLASS_DARK}" />`,
+        `<rect x="64.5" y="24.2" width="8.5" height="4.8" rx="0.6" fill="${GLASS_DARK}" />`,
+        `<path d="M49.2 32.2 H106 L113.8 35 H49.2 Z" fill="${stripe}" />`,
+        `<path d="M88 20.6 C95 21.8 100.8 26.2 105.2 30.6 H90.5 Z" fill="#132230" stroke="${ESPRESSO}" stroke-width="0.85" stroke-linejoin="round" />`,
+        // Prominent vertical nose hatch seam characteristic of ICE 4
+        `<line x1="112" y1="35.2" x2="112" y2="41.4" stroke="#475569" stroke-width="0.9" />`,
+        `<line x1="91.5" y1="22.8" x2="99.6" y2="28.6" stroke="${GLASS_SHINE}" stroke-width="1.15" stroke-linecap="round" opacity="0.78" />`,
+        `<circle cx="109.5" cy="36.2" r="1.45" fill="#F8FAFC" stroke="${ESPRESSO}" stroke-width="0.45" />`,
+      ].join('');
+      break;
+    }
+
+    case 'ice_3': {
+      // DB ICE 3 (Class 403) — iconic ultra-sleek rounded bullet nose, lounge glass behind cab, dipping traffic-red stripe!
+      const sec = cleanColor(secondaryColor, '#FFFFFF');
+      const stripe = cleanColor(stripeColor, '#DC2626');
+      body = [
+        catenaryWire(4.4),
+        railTrackBase(),
+        singleArmPantograph(32, 17.6, 4.4, 1, true, true),
+        shroudedWheelPair(16, 45.2, 3.1, 4.4),
+        shroudedWheelPair(46.8, 45.2, 3.1, 4.4),
+        shroudedWheelPair(64.5, 45.2, 3.1, 4.4),
+        shroudedWheelPair(94.5, 45.2, 3.1, 4.4),
+        `<rect x="44.2" y="19.8" width="4.8" height="21.8" fill="${ESPRESSO_DEEP}" />`,
+        // Left sleek ICE 3 coach
+        `<path d="M4 21 Q4 18.8 6.8 18.8 H45 V42 H4 Z" fill="${sec}" stroke="${ESPRESSO}" stroke-width="1.2" />`,
+        `<rect x="4.5" y="23.2" width="40" height="6.6" fill="#0F172A" />`,
+        `<rect x="6.5" y="24.2" width="9.5" height="4.6" rx="0.7" fill="${GLASS_DARK}" />`,
+        `<rect x="18" y="24.2" width="9.5" height="4.6" rx="0.7" fill="${GLASS_DARK}" />`,
+        `<rect x="29.5" y="24.2" width="9.5" height="4.6" rx="0.7" fill="${GLASS_DARK}" />`,
+        `<rect x="4.5" y="32.4" width="40" height="3.0" fill="${stripe}" />`,
+        // Right iconic flowing rounded ICE 3 Class 403 bullet nose with dipped red stripe!
+        `<path d="M48.8 18.8 H82 C95.5 18.8 109.5 26.8 116.4 36.2 C117.6 38 116.4 41.4 112.6 42 H48.8 Z" fill="${sec}" stroke="${ESPRESSO}" stroke-width="1.25" stroke-linejoin="round" />`,
+        `<rect x="52" y="23.2" width="23" height="6.6" fill="#0F172A" />`,
+        `<rect x="54" y="24.2" width="8.2" height="4.6" rx="0.7" fill="${GLASS_DARK}" />`,
+        `<rect x="64.2" y="24.2" width="8.2" height="4.6" rx="0.7" fill="${GLASS_DARK}" />`,
+        // Signature dipped ICE 3 red nose swoosh
+        `<path d="M49.2 32.4 H96 Q106 33.2 114.6 37.8 L113.8 40 Q105 36.4 95 35.4 H49.2 Z" fill="${stripe}" />`,
+        // Sweeping panoramic windshield & glass lounge
+        `<path d="M81 20.4 C91 21.8 98.4 26.8 103.6 30.8 H85.2 Z" fill="#0B192C" stroke="${ESPRESSO}" stroke-width="0.85" stroke-linejoin="round" />`,
+        `<line x1="85.2" y1="22.8" x2="97.2" y2="28.6" stroke="${GLASS_SHINE}" stroke-width="1.2" stroke-linecap="round" opacity="0.85" />`,
+        `<circle cx="110.2" cy="35.2" r="1.45" fill="#FEF08A" stroke="${ESPRESSO}" stroke-width="0.45" />`,
+      ].join('');
+      break;
+    }
+
+    case 'etr_485': {
+      // FS ETR 485 Pendolino Frecciargento — long swept 3rd-gen Giugiaro silver nose, dark graphite skirt, crimson stripe
+      const sec = cleanColor(secondaryColor, '#E2E8F0');
+      const stripe = cleanColor(stripeColor, '#B91C1C');
+      body = [
+        catenaryWire(4.4),
+        railTrackBase(),
+        singleArmPantograph(32, 18.0, 4.4, 1, true, true),
+        shroudedWheelPair(16, 45.2, 3.0, 4.4),
+        shroudedWheelPair(46.8, 45.2, 3.0, 4.4),
+        shroudedWheelPair(64.5, 45.2, 3.0, 4.4),
+        shroudedWheelPair(94.5, 45.2, 3.0, 4.4),
+        `<rect x="44.2" y="20" width="4.8" height="21.4" fill="${ESPRESSO_DEEP}" />`,
+        // Left silver-white tilting Pendolino coach with graphite lower skirt
+        `<path d="M4 21.6 Q4 19.4 6.8 19.4 H45 V42 H4 Z" fill="${sec}" stroke="${ESPRESSO}" stroke-width="1.15" />`,
+        `<rect x="4.5" y="19.4" width="40" height="2.6" fill="#64748B" />`,
+        `<rect x="4.5" y="24" width="40" height="6.2" fill="#1E293B" />`,
+        `<rect x="6.5" y="25" width="9" height="4.2" rx="0.6" fill="${GLASS_DARK}" />`,
+        `<rect x="17.5" y="25" width="9" height="4.2" rx="0.6" fill="${GLASS_DARK}" />`,
+        `<rect x="28.5" y="25" width="9" height="4.2" rx="0.6" fill="${GLASS_DARK}" />`,
+        `<rect x="4.5" y="31.8" width="40" height="2.5" fill="${stripe}" />`,
+        `<rect x="4.5" y="34.3" width="40" height="7.2" fill="${accent}" />`,
+        // Right iconic long Fiat Ferroviaria / Giugiaro wedge Pendolino nose
+        `<path d="M48.8 19.4 H77 C91 19.8 106.5 27.6 116 36.2 C117.4 37.6 116.4 41.4 112.4 42 H48.8 Z" fill="${sec}" stroke="${ESPRESSO}" stroke-width="1.2" stroke-linejoin="round" />`,
+        `<path d="M49.2 19.4 H77 L84 22.8 H49.2 Z" fill="#64748B" />`,
+        `<rect x="52" y="24" width="20" height="6.2" fill="#1E293B" />`,
+        `<rect x="54" y="25" width="7.8" height="4.2" rx="0.6" fill="${GLASS_DARK}" />`,
+        `<rect x="63.4" y="25" width="7.8" height="4.2" rx="0.6" fill="${GLASS_DARK}" />`,
+        `<path d="M49.2 31.8 H99 L114.2 36.8 H49.2 Z" fill="${stripe}" />`,
+        `<path d="M49.2 34.3 H111 L114.6 41.4 H49.2 Z" fill="${accent}" />`,
+        `<path d="M77.5 21 C88 22.4 96.2 27.2 101.8 31 H82.5 Z" fill="#0F172A" stroke="${ESPRESSO}" stroke-width="0.85" stroke-linejoin="round" />`,
+        `<line x1="82" y1="23.2" x2="95.2" y2="29" stroke="${GLASS_SHINE}" stroke-width="1.15" stroke-linecap="round" opacity="0.8" />`,
+        `<circle cx="110.2" cy="35.6" r="1.4" fill="#FEF08A" stroke="${ESPRESSO}" stroke-width="0.45" />`,
+      ].join('');
+      break;
+    }
+
+    case 'etr_500': {
+      // FS ETR 500 Frecciarossa — distinct E.404 Pininfarina power car with crimson arrow mask + silver-white coaches
+      const sec = cleanColor(secondaryColor, '#E5E7EB');
+      const stripe = cleanColor(stripeColor, '#1E293B');
+      body = [
+        catenaryWire(4.4),
+        railTrackBase(),
+        singleArmPantograph(64, 17.6, 4.4, 1, true, true),
+        shroudedWheelPair(16, 45.2, 3.1, 4.4),
+        shroudedWheelPair(46.8, 45.2, 3.1, 4.4),
+        shroudedWheelPair(64.5, 45.2, 3.1, 4.4),
+        shroudedWheelPair(94.5, 45.2, 3.1, 4.4),
+        `<rect x="44.2" y="19.6" width="4.8" height="22" fill="${ESPRESSO_DEEP}" />`,
+        // Left silver-white passenger coach with dark charcoal roof & crimson arrow band
+        `<path d="M4 21.2 Q4 18.8 6.8 18.8 H45 V42 H4 Z" fill="${sec}" stroke="${ESPRESSO}" stroke-width="1.2" />`,
+        `<rect x="4.5" y="18.8" width="40" height="2.6" fill="#334155" />`,
+        `<rect x="4.5" y="23.4" width="40" height="6.8" fill="${stripe}" />`,
+        `<rect x="6.5" y="24.4" width="9.2" height="4.8" rx="0.6" fill="${GLASS_DARK}" />`,
+        `<rect x="17.8" y="24.4" width="9.2" height="4.8" rx="0.6" fill="${GLASS_DARK}" />`,
+        `<rect x="29.1" y="24.4" width="9.2" height="4.8" rx="0.6" fill="${GLASS_DARK}" />`,
+        `<rect x="4.5" y="31.8" width="40" height="4.8" fill="${accent}" />`,
+        // Right iconic E.404 crimson Frecciarossa power car (windowless flank + swept red arrow nose!)
+        `<path d="M48.8 18.8 H85 C97.5 19.2 108.8 25.8 115.6 35.4 C117 37.6 116 41.2 112.2 42 H48.8 Z" fill="${accent}" stroke="${ESPRESSO}" stroke-width="1.25" stroke-linejoin="round" />`,
+        `<path d="M49.2 18.8 H85 L94 23.6 H49.2 Z" fill="#334155" />`,
+        // Silver-white flank flash leading to red arrow nose
+        `<path d="M49.2 23.6 H83 L95 31.4 H49.2 Z" fill="${sec}" opacity="0.92" />`,
+        `<rect x="54" y="25" width="18" height="4.4" rx="0.5" fill="#94A3B8" stroke="#475569" stroke-width="0.6" />`,
+        `<path d="M49.2 31.8 H108 L114.6 37.8 H49.2 Z" fill="${accent}" />`,
+        `<path d="M84.5 20.6 C92.5 22 98.8 26.8 103.8 31 H87.5 Z" fill="#0B1320" stroke="${ESPRESSO}" stroke-width="0.85" stroke-linejoin="round" />`,
+        `<line x1="88" y1="22.8" x2="98" y2="28.8" stroke="${GLASS_SHINE}" stroke-width="1.15" stroke-linecap="round" opacity="0.82" />`,
+        `<circle cx="110.4" cy="35.6" r="1.45" fill="#FEF08A" stroke="${ESPRESSO}" stroke-width="0.45" />`,
+      ].join('');
+      break;
+    }
+
+    case 'etr_600': {
+      // FS ETR 600 Frecciargento (New Pendolino) — gleaming metallic silver + sharp Giugiaro crimson arrow nose!
+      const sec = cleanColor(secondaryColor, '#CBD5E1');
+      const stripe = cleanColor(stripeColor, '#DC2626');
+      body = [
+        catenaryWire(4.4),
+        railTrackBase(),
+        singleArmPantograph(30, 17.8, 4.4, 1, true, true),
+        shroudedWheelPair(17, 45.2, 3.0, 4.4),
+        shroudedWheelPair(46.8, 45.2, 3.0, 4.4),
+        shroudedWheelPair(64.8, 45.2, 3.0, 4.4),
+        shroudedWheelPair(94.8, 45.2, 3.0, 4.4),
+        `<rect x="44.2" y="19.6" width="4.8" height="21.8" fill="${ESPRESSO_DEEP}" />`,
+        // Left metallic silver Frecciargento New Pendolino coach
+        `<path d="M4 21.4 Q4 19 6.8 19 H45 V42 H4 Z" fill="${sec}" stroke="${ESPRESSO}" stroke-width="1.15" />`,
+        `<rect x="4.5" y="19" width="40" height="2.4" fill="${accent}" />`,
+        `<rect x="4.5" y="23.4" width="40" height="7.4" fill="#0F172A" />`,
+        `<rect x="6.5" y="24.5" width="9.5" height="5.2" rx="0.8" fill="${GLASS_DARK}" />`,
+        `<rect x="18" y="24.5" width="9.5" height="5.2" rx="0.8" fill="${GLASS_DARK}" />`,
+        `<rect x="29.5" y="24.5" width="9.5" height="5.2" rx="0.8" fill="${GLASS_DARK}" />`,
+        `<rect x="4.5" y="33.2" width="40" height="3.8" fill="${stripe}" />`,
+        `<rect x="4.5" y="37" width="40" height="1.2" fill="${accent}" />`,
+        // Right ultra-sleek low-slung Giugiaro silver arrow nose with vivid crimson Frecciargento wedge
+        `<path d="M48.8 19 H80 C94.5 19.2 108.5 26.8 116.8 36 C118.2 37.8 116.8 41.4 113 42 H48.8 Z" fill="${sec}" stroke="${ESPRESSO}" stroke-width="1.2" stroke-linejoin="round" />`,
+        `<path d="M49.2 19 H79 L89 23.4 H49.2 Z" fill="${accent}" />`,
+        `<rect x="52" y="23.4" width="21" height="7.4" fill="#0F172A" />`,
+        `<rect x="54" y="24.5" width="8" height="5.2" rx="0.7" fill="${GLASS_DARK}" />`,
+        `<rect x="63.8" y="24.5" width="8" height="5.2" rx="0.7" fill="${GLASS_DARK}" />`,
+        // Bold crimson Frecciargento arrow mask sweeping right to nose tip
+        `<path d="M49.2 33.2 H102 L116.2 37.4 L113.8 40.6 H49.2 Z" fill="${stripe}" />`,
+        `<path d="M80 20.6 C90.8 22 98.2 27 103.2 31 H84.2 Z" fill="#0B1320" stroke="${ESPRESSO}" stroke-width="0.8" stroke-linejoin="round" />`,
+        `<line x1="84" y1="22.8" x2="96.8" y2="29" stroke="${GLASS_SHINE}" stroke-width="1.2" stroke-linecap="round" opacity="0.84" />`,
+        `<circle cx="110.8" cy="35" r="1.45" fill="#FFFFFF" stroke="${ESPRESSO}" stroke-width="0.45" />`,
+      ].join('');
+      break;
+    }
   }
 
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 56" width="${width}" height="${height}" aria-hidden="true">${body}</svg>`;
@@ -1813,9 +2159,18 @@ export function getTrainConsistSvg(
   const isMaglev = sil === 'transrapid_smt' || sil === 'scmaglev_l0';
   const isDieselOnly = sil === 'railbus' || sil === 'diesel_bb67400' || sil === 'dmu_x72500' || isSteam || isTurbine || isMaglev;
   const isRegio2N = sil === 'regio2n';
-  const isVelaro = sil === 'velaro_e320' || sil === 'velaro_e' || sil === 'velaro_novo';
+  const isVelaro =
+    sil === 'velaro_e320' ||
+    sil === 'velaro_e' ||
+    sil === 'velaro_novo' ||
+    sil === 'ice_3' ||
+    sil === 'ice_4' ||
+    sil === 'sbb_giruno' ||
+    sil === 'etr_610' ||
+    sil === 'etr_485' ||
+    sil === 'etr_600';
   const isFreccia = sil === 'frecciarossa' || sil === 'agv_575';
-  const isTgvM = sil === 'tgv_m';
+  const isTgvM = sil === 'tgv_m' || sil === 'tgv_m_plus';
   const isV150 = sil === 'tgv_v150';
   const isThalys = sil === 'thalys_pba' || sil === 'thalys_pbka';
   const isTgvClassic =
@@ -1830,7 +2185,9 @@ export function getTrainConsistSvg(
     sil === 'ktx_i' ||
     sil === 'amtrak_acela' ||
     sil === 'talgo_350' ||
-    sil === 'talgo_avril';
+    sil === 'talgo_avril' ||
+    sil === 'ice_1' ||
+    sil === 'etr_500';
   const isTgv =
     isTgvClassic ||
     sil === 'tgv_duplex' ||

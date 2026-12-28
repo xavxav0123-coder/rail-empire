@@ -16,7 +16,14 @@ export type FrenchRegionId =
   | 'corse'
   | 'west_germany'
   | 'north_italy'
-  | 'south_england';
+  | 'south_england'
+  | 'switzerland_li'
+  | 'west_austria'
+  | 'south_germany'
+  | 'north_east_germany'
+  | 'central_south_italy'
+  | 'north_spain'
+  | 'uk_midlands_north';
 
 export type ContinentId = FrenchRegionId;
 
@@ -133,11 +140,11 @@ export interface WorldConfig {
   };
   gridCols: number;
   gridRows: number;
-  /** Playable landmass polygons (France, Corsica, Western Germany, Northern Italy, Southern England) */
+  /** Playable landmass polygons (France, Corsica, Switzerland/LI, W. Austria, Germany, N./Central/S. Italy, N. Spain, England) */
   landmasses: Point2D[][];
   /** Neighboring countries rendered softly behind playable areas */
   neighbors: NeighborPolygonConfig[];
-  /** 13 French regions + 3 unlockable international regions */
+  /** 13 French regions + 10 unlockable international regions */
   continents: ContinentPolygonConfig[];
   rivers: RiverConfig[];
   cities: CityConfig[];
@@ -200,7 +207,16 @@ export interface TrainConfig {
     | 'frecciarossa'
     | 'tgv_v150'
     | 'transrapid_smt'
-    | 'scmaglev_l0';
+    | 'scmaglev_l0'
+    | 'etr_610'
+    | 'sbb_giruno'
+    | 'ice_1'
+    | 'ice_4'
+    | 'ice_3'
+    | 'etr_485'
+    | 'etr_500'
+    | 'etr_600'
+    | 'tgv_m_plus';
   powerType: 'steam' | 'diesel' | 'turbine' | 'bimode' | 'electric' | 'maglev';
   colorAccent: string;
   liverySecondary: string;

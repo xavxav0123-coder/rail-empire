@@ -21,7 +21,7 @@ import {
   saveGameToSlot,
   saveSettings,
 } from '../src/sim/storage.ts';
-import { distanceBetweenKm } from '../src/sim/terrain.ts';
+import { buildSegmentWaypoints, distanceBetweenKm, isChannelTunnelPair } from '../src/sim/terrain.ts';
 import type { GameState, LineClass } from '../src/sim/types.ts';
 
 function stepSeconds(engine: RailEmpireEngine, state: GameState, secondsAt1x: number, dt = 0.25): void {
@@ -113,15 +113,27 @@ afterEach(() => {
 });
 
 describe('Expanded Europe Geography (France, W. Germany, N. Italy, S. England) & Modern Rolling Stock', () => {
-  it('loads 16 playable regions, 174 cities (>=109 French incl. Sète), and new international areas', () => {
-    expect(GAME_CONFIG.world.cities.length).toBeGreaterThanOrEqual(160);
-    expect(GAME_CONFIG.world.continents.length).toBe(16);
-    expect(GAME_CONFIG.world.landmasses.length).toBeGreaterThanOrEqual(10);
-    expect(GAME_CONFIG.world.neighbors.length).toBeGreaterThanOrEqual(10);
-    expect(GAME_CONFIG.world.rivers.length).toBeGreaterThanOrEqual(15);
+  it('loads 23 playable regions, 270 cities (>=109 French incl. Sète), and expanded European areas', () => {
+    expect(GAME_CONFIG.world.cities.length).toBe(270);
+    expect(GAME_CONFIG.world.continents.length).toBe(23);
+    expect(GAME_CONFIG.world.landmasses.length).toBeGreaterThanOrEqual(20);
+    expect(GAME_CONFIG.world.neighbors.length).toBeGreaterThanOrEqual(15);
+    expect(GAME_CONFIG.world.rivers.length).toBeGreaterThanOrEqual(20);
 
     const frCities = GAME_CONFIG.world.cities.filter(
-      (c) => !['west_germany', 'north_italy', 'south_england'].includes(c.continent)
+      (c) =>
+        ![
+          'west_germany',
+          'north_italy',
+          'south_england',
+          'switzerland_li',
+          'west_austria',
+          'south_germany',
+          'north_east_germany',
+          'central_south_italy',
+          'north_spain',
+          'uk_midlands_north',
+        ].includes(c.continent)
     );
     expect(frCities.length).toBeGreaterThanOrEqual(109); // 79 original + >=30 new French cities
 
@@ -132,6 +144,12 @@ describe('Expanded Europe Geography (France, W. Germany, N. Italy, S. England) &
       'cologne', 'dusseldorf', 'frankfurt', 'stuttgart',
       'turin', 'milan', 'genoa', 'bologna', 'venice',
       'london', 'brighton', 'southampton', 'bristol', 'dover', 'folkestone',
+      'zurich', 'geneva', 'basel', 'bern', 'vaduz',
+      'innsbruck', 'bregenz',
+      'munich', 'nuremberg', 'hamburg', 'berlin', 'leipzig', 'dresden',
+      'florence', 'rome', 'naples', 'bari',
+      'madrid', 'barcelona', 'zaragoza', 'bilbao',
+      'birmingham', 'manchester', 'leeds', 'liverpool',
     ]) {
       expect(getCityById(GAME_CONFIG, id), `Missing city ${id}`).toBeDefined();
     }
@@ -554,8 +572,8 @@ describe('International Regions, Channel Tunnel & Legacy Save Migration', () => 
     state.companies.player.cash = 100_000_000;
     state.companies.player.autoBuyShortage = true;
 
-    // Verify every single city across all 16 regions can connect to its nearest same-region neighbor
-    expect(GAME_CONFIG.world.cities.length).toBe(174);
+    // Verify every single city across all 23 regions can connect to its nearest same-region neighbor
+    expect(GAME_CONFIG.world.cities.length).toBe(270);
     for (const city of GAME_CONFIG.world.cities) {
       let nearest = GAME_CONFIG.world.cities[0];
       let bestDist = Infinity;
@@ -650,9 +668,9 @@ describe('International Regions, Channel Tunnel & Legacy Save Migration', () => 
   });
 });
 
-describe('Trains & Tracks Expansion (45 models + non-electrified 120 km/h + 580 LGV + 620 MGV)', () => {
-  it('loads all 45 trains sorted ascending with requested models and steep high-speed pricing', () => {
-    expect(GAME_CONFIG.trains.length).toBe(45);
+describe('Trains & Tracks Expansion (54 models + non-electrified 120 km/h + 580 LGV + 620 MGV)', () => {
+  it('loads all 54 trains sorted ascending with requested models and steep high-speed pricing', () => {
+    expect(GAME_CONFIG.trains.length).toBe(54);
     const ids = new Set(GAME_CONFIG.trains.map((t) => t.id));
     for (const required of [
       'sncf_141r',
@@ -909,7 +927,7 @@ describe('Improved AI Rivals & Network Filter Persistence', () => {
 describe('TGV Heritage, International HSR Fleet & 580 LGV Record Track', () => {
   it('contains all 11 new trains + distinct Euroduplex/2N2 with no duplicate IDs and strictly ascending prices', () => {
     const ids = GAME_CONFIG.trains.map((t) => t.id);
-    expect(new Set(ids).size).toBe(45);
+    expect(new Set(ids).size).toBe(54);
 
     const mustHave = [
       'amtrak_acela',
@@ -1103,7 +1121,7 @@ describe('9 New HSR/Maglev Trains, Updated 580 LGV & 620 MGV Maglev Guideway', (
     }
 
     const ids = GAME_CONFIG.trains.map((t) => t.id);
-    expect(new Set(ids).size).toBe(45);
+    expect(new Set(ids).size).toBe(54);
     for (let i = 1; i < GAME_CONFIG.trains.length; i++) {
       expect(GAME_CONFIG.trains[i].cost).toBeGreaterThanOrEqual(GAME_CONFIG.trains[i - 1].cost);
     }
@@ -1309,4 +1327,354 @@ describe('9 New HSR/Maglev Trains, Updated 580 LGV & 620 MGV Maglev Guideway', (
   });
 });
 
+describe('Europe Expansion (CH/LI, W. Austria, Germany, Italy to Naples/Bari, N. Spain, UK Midlands/North) & ICE / Swiss Fleet', () => {
+  it('adds all 5 requested real-world trains (ETR 610, Giruno, ICE 1, ICE 4, ICE 3) with verified specs and ascending prices', () => {
+    const expected = [
+      { id: 'etr_610', speed: 250, cap: 430, cars: 7 },
+      { id: 'sbb_giruno', speed: 250, cap: 405, cars: 11 },
+      { id: 'ice_1', speed: 280, cap: 703, cars: 14 },
+      { id: 'ice_4', speed: 265, cap: 918, cars: 13 },
+      { id: 'ice_3', speed: 330, cap: 441, cars: 8 },
+    ];
+    for (const spec of expected) {
+      const m = getTrainConfig(GAME_CONFIG, spec.id);
+      expect(m, `Missing ${spec.id}`).toBeDefined();
+      expect(m!.speedKmh).toBe(spec.speed);
+      expect(m!.capacity).toBe(spec.cap);
+      expect(m!.cars).toBe(spec.cars);
+      expect(m!.sourceNote).toMatch(/https?:\/\//);
+    }
+    for (let i = 1; i < GAME_CONFIG.trains.length; i++) {
+      expect(GAME_CONFIG.trains[i].cost).toBeGreaterThan(GAME_CONFIG.trains[i - 1].cost);
+    }
+  });
 
+  it('lets ICE 3 hit 330 km/h on 580 LGV while capping at 320 km/h on LGV 320', () => {
+    const maxSpeedOn = (lineClass: LineClass) => {
+      const engine = new RailEmpireEngine(GAME_CONFIG);
+      const state = engine.createNewGame({ seed: 5101, mode: 'sandbox', startingEra: 3, includeRivals: false });
+      unlockAllTechs(state);
+      state.companies.player.cash = 80_000_000;
+      state.companies.player.autoBuyShortage = true;
+      expect(engine.buildTrack(state, 'player', 'frankfurt', 'munich', lineClass).ok).toBe(true);
+      const rt = engine.createRoute(state, 'player', ['frankfurt', 'munich'], 'ICE 3 Test', 1.0);
+      expect(rt.ok).toBe(true);
+      const buy = engine.buyTrain(state, 'player', 'ice_3', 'frankfurt');
+      expect(buy.ok, buy.reason).toBe(true);
+      expect(engine.assignTrainToRoute(state, 'player', buy.id!, rt.id!).ok).toBe(true);
+      let peak = 0;
+      for (let i = 0; i < 600; i++) {
+        engine.step(state, 1);
+        const tr = state.trains.find((t) => t.id === buy.id!)!;
+        peak = Math.max(peak, tr.speedKmh);
+      }
+      return peak;
+    };
+    expect(maxSpeedOn('lgv_320')).toBeLessThanOrEqual(320.1);
+    expect(maxSpeedOn('lgv_320')).toBeGreaterThan(315);
+    expect(maxSpeedOn('lgv_580')).toBeGreaterThan(328);
+    expect(maxSpeedOn('lgv_580')).toBeLessThanOrEqual(330.1);
+  });
+
+  it('routes UK Midlands & North cross-Channel corridors through Coquelles–Folkestone Channel Tunnel', () => {
+    const paris = getCityById(GAME_CONFIG, 'paris')!;
+    const manchester = getCityById(GAME_CONFIG, 'manchester')!;
+    const birmingham = getCityById(GAME_CONFIG, 'birmingham')!;
+    expect(isChannelTunnelPair(paris, manchester)).toBe(true);
+    expect(isChannelTunnelPair(paris, birmingham)).toBe(true);
+    expect(isChannelTunnelPair(birmingham, manchester)).toBe(false);
+
+    const wps = buildSegmentWaypoints(paris, manchester, 0, GAME_CONFIG.world);
+    const proj = GAME_CONFIG.world.projection;
+    const chunnelX =
+      proj.padX + ((1.5 - proj.lonMin) / (proj.lonMax - proj.lonMin)) * (GAME_CONFIG.world.width - 2 * proj.padX);
+    const chunnelY =
+      proj.padY + ((proj.latMax - 51.01) / (proj.latMax - proj.latMin)) * (GAME_CONFIG.world.height - 2 * proj.padY);
+    const minDistToPortal = Math.min(...wps.map((p) => Math.hypot(p.x - chunnelX, p.y - chunnelY)));
+    expect(minDistToPortal).toBeLessThan(35);
+
+    const engine = new RailEmpireEngine(GAME_CONFIG);
+    const state = engine.createNewGame({ seed: 5102, mode: 'campaign', startingEra: 3, includeRivals: false });
+    state.companies.player.unlockedRegions = ['south_england', 'uk_midlands_north'];
+    const blocked = engine.getTrackPreview(state, 'player', 'calais', 'birmingham', 'classic_160');
+    expect(blocked?.allowed).toBe(false);
+    expect(blocked?.blockReason).toMatch(/Channel Tunnel/i);
+  });
+
+  it('runs all 5 new trains smoothly across the newly added European international corridors', () => {
+    const engine = new RailEmpireEngine(GAME_CONFIG);
+    const state = engine.createNewGame({ seed: 5103, mode: 'sandbox', startingEra: 3, includeRivals: false });
+    unlockAllTechs(state);
+    state.companies.player.cash = 150_000_000;
+    state.companies.player.autoBuyShortage = true;
+
+    const specs: Array<[string, string, LineClass, string]> = [
+      ['paris', 'zurich', 'lgv_320', 'sbb_giruno'],
+      ['zurich', 'milan', 'intercity_200', 'etr_610'],
+      ['munich', 'innsbruck', 'intercity_200', 'sbb_giruno'],
+      ['milan', 'rome', 'lgv_320', 'ice_3'],
+      ['rome', 'naples', 'lgv_320', 'etr_610'],
+      ['naples', 'bari', 'intercity_200', 'ice_1'],
+      ['madrid', 'barcelona', 'lgv_320', 'ice_3'],
+      ['frankfurt', 'berlin', 'lgv_320', 'ice_4'],
+      ['frankfurt', 'hamburg', 'lgv_320', 'ice_1'],
+      ['london', 'birmingham', 'lgv_320', 'ice_4'],
+      ['birmingham', 'manchester', 'intercity_200', 'etr_610'],
+      ['manchester', 'leeds', 'classic_160', 'sbb_giruno'],
+    ];
+
+    const ids: string[] = [];
+    for (const [a, b, cls, modelId] of specs) {
+      expect(engine.buildTrack(state, 'player', a, b, cls).ok, `${a}-${b} build`).toBe(true);
+      const rt = engine.createRoute(state, 'player', [a, b], `${a}-${b}`, 1.0);
+      expect(rt.ok, `${a}-${b} route`).toBe(true);
+      const buy = engine.buyTrain(state, 'player', modelId, a);
+      expect(buy.ok, `${modelId} buy: ${buy.reason ?? ''}`).toBe(true);
+      expect(engine.assignTrainToRoute(state, 'player', buy.id!, rt.id!).ok).toBe(true);
+      ids.push(buy.id!);
+    }
+
+    stepSeconds(engine, state, 240, 1);
+    for (const id of ids) {
+      const tr = state.trains.find((t) => t.id === id)!;
+      expect(tr.distanceTraveledKm, `${tr.modelId} should move`).toBeGreaterThan(2);
+    }
+  });
+
+  it('hydrates legacy pre-EU-expansion v2 saves cleanly onto the 2800×2160 projection without losing assets or Sète', () => {
+    const engine = new RailEmpireEngine(GAME_CONFIG);
+    const state = engine.createNewGame({ seed: 5104, mode: 'campaign', startingEra: 1, includeRivals: true });
+    state.companies.player.cash = 420_000;
+    state.companies.player.rp = 80;
+    expect(engine.buildTrack(state, 'player', 'montpellier', 'sete', 'classic_160').ok).toBe(true);
+    const expectedCash = state.companies.player.cash;
+    // Simulate stale 2400×2060 coordinates inside a saved v2 file
+    const seg = state.tracks.find((t) => t.cityA === 'montpellier' || t.cityB === 'sete')!;
+    seg.waypoints = [{ x: 100, y: 100 }, { x: 120, y: 120 }];
+    state.trains[0].x = 50;
+    state.trains[0].y = 50;
+    state.companies.player.unlockedRegions = [];
+
+    const json = exportSaveToJson(state);
+    const parsed = JSON.parse(json);
+    const loadedState = parsed.state as GameState;
+    engine.hydrateLoadedState(loadedState);
+
+    const sete = getCityById(GAME_CONFIG, 'sete')!;
+    const endDist = Math.min(
+      Math.hypot(seg.waypoints[0].x - sete.x, seg.waypoints[0].y - sete.y),
+      Math.hypot(seg.waypoints[seg.waypoints.length - 1].x - sete.x, seg.waypoints[seg.waypoints.length - 1].y - sete.y)
+    );
+    const hydratedSeg = loadedState.tracks.find((t) => t.id === seg.id)!;
+    const hEndDist = Math.min(
+      Math.hypot(hydratedSeg.waypoints[0].x - sete.x, hydratedSeg.waypoints[0].y - sete.y),
+      Math.hypot(
+        hydratedSeg.waypoints[hydratedSeg.waypoints.length - 1].x - sete.x,
+        hydratedSeg.waypoints[hydratedSeg.waypoints.length - 1].y - sete.y
+      )
+    );
+    expect(endDist).toBeGreaterThan(200); // stale coords really were off
+    expect(hEndDist).toBeLessThan(1.5); // reprojected exactly onto Sète!
+    expect(loadedState.companies.player.cash).toBe(expectedCash);
+    expect(loadedState.companies.player.rp).toBe(80);
+    expect(loadedState.trains.length).toBeGreaterThanOrEqual(1);
+    expect(loadedState.trains[0].x).not.toBe(50);
+  });
+});
+
+describe('Italian Le Frecce Trio (ETR 500, ETR 485, ETR 600 374 km/h)', () => {
+  it('adds ETR 485, ETR 500, and ETR 600 without duplicating Frecciarossa 1000 or ETR 610, priced along the curve', () => {
+    const ids = GAME_CONFIG.trains.map((t) => t.id);
+    expect(new Set(ids).size).toBe(54);
+
+    const etr485 = getTrainConfig(GAME_CONFIG, 'etr_485')!;
+    const etr500 = getTrainConfig(GAME_CONFIG, 'etr_500')!;
+    const etr600 = getTrainConfig(GAME_CONFIG, 'etr_600')!;
+    expect(etr485).toBeDefined();
+    expect(etr500).toBeDefined();
+    expect(etr600).toBeDefined();
+
+    expect(etr485.speedKmh).toBe(250);
+    expect(etr485.capacity).toBe(489);
+    expect(etr485.cars).toBe(9);
+    expect(etr500.speedKmh).toBe(300);
+    expect(etr500.capacity).toBe(574);
+    expect(etr500.cars).toBe(13);
+    expect(etr600.speedKmh).toBe(374);
+    expect(etr600.capacity).toBe(432);
+    expect(etr600.cars).toBe(7);
+
+    // Distinct from existing ETR 1000 and ETR 610
+    expect(getTrainConfig(GAME_CONFIG, 'frecciarossa_1000')).toBeDefined();
+    expect(getTrainConfig(GAME_CONFIG, 'etr_610')).toBeDefined();
+
+    // ETR 600 priced above Velaro Novo (360 km/h) and below V150 (574 km/h)
+    const novo = getTrainConfig(GAME_CONFIG, 'velaro_novo')!;
+    const v150 = getTrainConfig(GAME_CONFIG, 'tgv_v150')!;
+    expect(etr600.cost).toBeGreaterThan(novo.cost);
+    expect(etr600.cost).toBeLessThan(v150.cost);
+    for (const m of [etr485, etr500, etr600]) {
+      expect(m.sourceNote).toMatch(/https?:\/\//);
+    }
+  });
+
+  it('lets ETR 600 reach 374 km/h ONLY on 580 LGV while obeying track limits on classic_160, intercity_200, and lgv_320', () => {
+    const peakOn = (lineClass: LineClass) => {
+      const engine = new RailEmpireEngine(GAME_CONFIG);
+      const state = engine.createNewGame({ seed: 6201, mode: 'sandbox', startingEra: 3, includeRivals: false });
+      unlockAllTechs(state);
+      state.companies.player.cash = 100_000_000;
+      state.companies.player.autoBuyShortage = true;
+
+      expect(engine.buildTrack(state, 'player', 'milan', 'rome', lineClass).ok).toBe(true);
+      const rt = engine.createRoute(state, 'player', ['milan', 'rome'], 'ETR 600 Test', 1.0);
+      expect(rt.ok).toBe(true);
+      const buy = engine.buyTrain(state, 'player', 'etr_600', 'milan');
+      expect(buy.ok, buy.reason).toBe(true);
+      expect(engine.assignTrainToRoute(state, 'player', buy.id!, rt.id!).ok).toBe(true);
+
+      let peak = 0;
+      for (let i = 0; i < 650; i++) {
+        engine.step(state, 1);
+        const tr = state.trains.find((t) => t.id === buy.id!)!;
+        peak = Math.max(peak, tr.speedKmh);
+      }
+      return peak;
+    };
+
+    expect(peakOn('classic_160')).toBeLessThanOrEqual(160.1);
+    expect(peakOn('intercity_200')).toBeLessThanOrEqual(200.1);
+    expect(peakOn('lgv_320')).toBeLessThanOrEqual(320.1);
+    expect(peakOn('lgv_320')).toBeGreaterThan(315);
+    expect(peakOn('lgv_580')).toBeGreaterThan(370);
+    expect(peakOn('lgv_580')).toBeLessThanOrEqual(374.1);
+  });
+
+  it('buys and runs ETR 500, ETR 485, and ETR 600 cleanly on Italian routes', () => {
+    const engine = new RailEmpireEngine(GAME_CONFIG);
+    const state = engine.createNewGame({ seed: 6202, mode: 'sandbox', startingEra: 3, includeRivals: false });
+    unlockAllTechs(state);
+    state.companies.player.cash = 120_000_000;
+    state.companies.player.autoBuyShortage = true;
+
+    const pairs: Array<[string, string, LineClass, string]> = [
+      ['milan', 'rome', 'lgv_580', 'etr_600'],
+      ['rome', 'naples', 'lgv_320', 'etr_500'],
+      ['rome', 'bari', 'intercity_200', 'etr_485'],
+    ];
+    const boughtIds: string[] = [];
+    for (const [a, b, cls, modelId] of pairs) {
+      expect(engine.buildTrack(state, 'player', a, b, cls).ok, `${a}-${b} build`).toBe(true);
+      const rt = engine.createRoute(state, 'player', [a, b], `${modelId} Line`, 1.0);
+      expect(rt.ok, `${modelId} route`).toBe(true);
+      const buy = engine.buyTrain(state, 'player', modelId, a);
+      expect(buy.ok, `${modelId} buy: ${buy.reason ?? ''}`).toBe(true);
+      expect(engine.assignTrainToRoute(state, 'player', buy.id!, rt.id!).ok).toBe(true);
+      boughtIds.push(buy.id!);
+    }
+    stepSeconds(engine, state, 240, 1);
+    for (const id of boughtIds) {
+      const tr = state.trains.find((t) => t.id === id)!;
+      expect(tr.distanceTraveledKm, `${tr.modelId} should move`).toBeGreaterThan(2);
+    }
+  });
+});
+
+describe('TGV M+ (390 km/h) & Updated .italo AGV 575 Icon', () => {
+  it('keeps TGV M separate, adds TGV M+ priced along the curve, and keeps AGV 575 at 300 km/h with dark red/gold colors', () => {
+    const ids = GAME_CONFIG.trains.map((t) => t.id);
+    expect(new Set(ids).size).toBe(54);
+    for (let i = 1; i < GAME_CONFIG.trains.length; i++) {
+      expect(GAME_CONFIG.trains[i].cost).toBeGreaterThanOrEqual(GAME_CONFIG.trains[i - 1].cost);
+    }
+
+    const tgvM = getTrainConfig(GAME_CONFIG, 'tgv_m')!;
+    const tgvMPlus = getTrainConfig(GAME_CONFIG, 'tgv_m_plus')!;
+    const agv = getTrainConfig(GAME_CONFIG, 'alstom_agv_575')!;
+    const etr600 = getTrainConfig(GAME_CONFIG, 'etr_600')!;
+    const v150 = getTrainConfig(GAME_CONFIG, 'tgv_v150')!;
+
+    expect(tgvM.speedKmh).toBe(320);
+    expect(tgvM.cost).toBe(4_100_000);
+    expect(tgvM.silhouette).toBe('tgv_m');
+
+    expect(tgvMPlus.speedKmh).toBe(390);
+    expect(tgvMPlus.capacity).toBe(740);
+    expect(tgvMPlus.cars).toBe(11);
+    expect(tgvMPlus.cost).toBe(8_200_000);
+    expect(tgvMPlus.cost).toBeGreaterThan(etr600.cost);
+    expect(tgvMPlus.cost).toBeLessThan(v150.cost);
+    expect(tgvMPlus.silhouette).toBe('tgv_m_plus');
+    expect(tgvMPlus.colorAccent).toBe('#111827');
+    expect(tgvMPlus.liverySecondary).toBe('#F8FAFC');
+    expect(tgvMPlus.liveryStripe).toBe('#D4AF37');
+
+    expect(agv.speedKmh).toBe(300);
+    expect(agv.capacity).toBe(460);
+    expect(agv.cost).toBe(2_450_000);
+    expect(agv.silhouette).toBe('agv_575');
+    expect(agv.colorAccent).toBe('#7A0E1B');
+    expect(agv.liverySecondary).toBe('#520812');
+    expect(agv.liveryStripe).toBe('#F5C542');
+  });
+
+  it('lets TGV M+ reach 390 km/h ONLY on 580 LGV while obeying track limits on classic_160, intercity_200, and lgv_320', () => {
+    const peakOn = (lineClass: LineClass) => {
+      const engine = new RailEmpireEngine(GAME_CONFIG);
+      const state = engine.createNewGame({ seed: 6301, mode: 'sandbox', startingEra: 3, includeRivals: false });
+      unlockAllTechs(state);
+      state.companies.player.cash = 100_000_000;
+      state.companies.player.autoBuyShortage = true;
+
+      expect(engine.buildTrack(state, 'player', 'paris', 'lyon', lineClass).ok).toBe(true);
+      const rt = engine.createRoute(state, 'player', ['paris', 'lyon'], 'TGV M+ Test', 1.0);
+      expect(rt.ok).toBe(true);
+      const buy = engine.buyTrain(state, 'player', 'tgv_m_plus', 'paris');
+      expect(buy.ok, buy.reason).toBe(true);
+      expect(engine.assignTrainToRoute(state, 'player', buy.id!, rt.id!).ok).toBe(true);
+
+      let peak = 0;
+      for (let i = 0; i < 650; i++) {
+        engine.step(state, 1);
+        const tr = state.trains.find((t) => t.id === buy.id!)!;
+        peak = Math.max(peak, tr.speedKmh);
+      }
+      return peak;
+    };
+
+    expect(peakOn('classic_160')).toBeLessThanOrEqual(160.1);
+    expect(peakOn('intercity_200')).toBeLessThanOrEqual(200.1);
+    expect(peakOn('lgv_320')).toBeGreaterThan(315);
+    expect(peakOn('lgv_320')).toBeLessThanOrEqual(320.1);
+    expect(peakOn('lgv_580')).toBeGreaterThan(385);
+    expect(peakOn('lgv_580')).toBeLessThanOrEqual(390.1);
+  });
+
+  it('buys and runs both TGV M+ and Italo AGV 575 cleanly', () => {
+    const engine = new RailEmpireEngine(GAME_CONFIG);
+    const state = engine.createNewGame({ seed: 6302, mode: 'sandbox', startingEra: 3, includeRivals: false });
+    unlockAllTechs(state);
+    state.companies.player.cash = 120_000_000;
+    state.companies.player.autoBuyShortage = true;
+
+    const pairs: Array<[string, string, LineClass, string]> = [
+      ['paris', 'lyon', 'lgv_580', 'tgv_m_plus'],
+      ['milan', 'rome', 'lgv_320', 'alstom_agv_575'],
+    ];
+    const boughtIds: string[] = [];
+    for (const [a, b, cls, modelId] of pairs) {
+      expect(engine.buildTrack(state, 'player', a, b, cls).ok, `${a}-${b} build`).toBe(true);
+      const rt = engine.createRoute(state, 'player', [a, b], `${modelId} Line`, 1.0);
+      expect(rt.ok, `${modelId} route`).toBe(true);
+      const buy = engine.buyTrain(state, 'player', modelId, a);
+      expect(buy.ok, `${modelId} buy: ${buy.reason ?? ''}`).toBe(true);
+      expect(engine.assignTrainToRoute(state, 'player', buy.id!, rt.id!).ok).toBe(true);
+      boughtIds.push(buy.id!);
+    }
+    stepSeconds(engine, state, 240, 1);
+    for (const id of boughtIds) {
+      const tr = state.trains.find((t) => t.id === id)!;
+      expect(tr.distanceTraveledKm, `${tr.modelId} should move`).toBeGreaterThan(2);
+    }
+  });
+});

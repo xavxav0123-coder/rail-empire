@@ -939,7 +939,11 @@ export class RailEmpireEngine {
     }
 
     if (breakdown.hasSeaCrossing && !techFx.seaTunnelUnlock) {
-      const isChunnel = a.continent === 'south_england' || b.continent === 'south_england';
+      const isChunnel =
+        a.continent === 'south_england' ||
+        b.continent === 'south_england' ||
+        a.continent === 'uk_midlands_north' ||
+        b.continent === 'uk_midlands_north';
       return {
         ...breakdown,
         allowed: false,

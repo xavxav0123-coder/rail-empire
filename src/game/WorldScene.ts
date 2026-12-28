@@ -646,8 +646,8 @@ export class WorldScene extends Phaser.Scene {
       ctx.fillText('La Manche / English Channel', xOf(-1.6), yOf(50.02));
       ctx.fillText('Golfe de Gascogne', xOf(-3.6), yOf(46.25));
       ctx.fillText('Mer Méditerranée', xOf(5.8), yOf(42.2));
-      ctx.fillText('North Sea', xOf(2.5), yOf(52.15));
-      ctx.fillText('Adriatic Sea', xOf(13.15), yOf(44.25));
+      ctx.fillText('North Sea', xOf(3.2), yOf(53.3));
+      ctx.fillText('Adriatic Sea', xOf(15.1), yOf(42.9));
     } else {
       ctx.fillText('La Manche / English Channel', 560, 250);
       ctx.fillText('Golfe de Gascogne', 260, 825);
@@ -1511,16 +1511,16 @@ export class WorldScene extends Phaser.Scene {
       const label = this.cityLabels.get(city.id);
       if (!label) continue;
 
-      // Zoom-level visibility tiers so 174 cities never clutter the map
+      // Zoom-level visibility tiers so 270 European cities never clutter the map
       const force = Boolean(isSelected || isHovered);
       const passesZoom =
         force ||
         Boolean(st) ||
         festival ||
         city.isHub ||
-        (zoom >= 0.65 && city.population >= 0.45) ||
-        (zoom >= 0.98 && city.population >= 0.16) ||
-        zoom >= 1.38;
+        (zoom >= 0.72 && city.population >= 0.45) ||
+        (zoom >= 1.05 && city.population >= 0.16) ||
+        zoom >= 1.45;
 
       if (!passesZoom) {
         label.setVisible(false);
@@ -1898,7 +1898,16 @@ export class WorldScene extends Phaser.Scene {
       sil === 'velaro_novo' ||
       sil === 'talgo_avril' ||
       sil === 'transrapid_smt' ||
-      sil === 'scmaglev_l0';
+      sil === 'scmaglev_l0' ||
+      sil === 'etr_610' ||
+      sil === 'sbb_giruno' ||
+      sil === 'ice_1' ||
+      sil === 'ice_4' ||
+      sil === 'ice_3' ||
+      sil === 'etr_485' ||
+      sil === 'etr_500' ||
+      sil === 'etr_600' ||
+      sil === 'tgv_m_plus';
     const isDmuX72500 = sil === 'dmu_x72500';
     const taperFront =
       isFront &&
@@ -1918,6 +1927,16 @@ export class WorldScene extends Phaser.Scene {
         ? hl * 1.65
         : sil === 'transrapid_smt'
         ? hl * 1.55
+        : sil === 'etr_600'
+        ? hl * 1.62
+        : sil === 'tgv_m_plus'
+        ? hl * 1.58
+        : sil === 'etr_485'
+        ? hl * 1.54
+        : sil === 'ice_3'
+        ? hl * 1.56
+        : sil === 'ice_1'
+        ? hl * 1.38
         : isAerodynamic
         ? hl * 1.48
         : isDmuX72500
@@ -2165,11 +2184,49 @@ export class WorldScene extends Phaser.Scene {
     }
 
     if (sil === 'agv_575') {
-      // Bright Ferrari-red / gold pinstripe for .italo AGV 575
-      const rA = pt(taperRear ? -hl * 0.28 : -hl * 0.78, 0);
-      const rB = pt(taperFront ? hl * 0.42 : hl * 0.78, 0);
-      g.lineStyle(Math.max(0.75, hw * 0.26), 0xfde047, 0.92);
-      g.lineBetween(rA.x, rA.y, rB.x, rB.y);
+      // Dark red .italo AGV 575 body with bold gold flank stripes & nose trim
+      const rA0 = pt(taperRear ? -hl * 0.28 : -hl * 0.84, -hw * 0.64);
+      const rB0 = pt(taperFront ? hl * 0.44 : hl * 0.84, -hw * 0.64);
+      const rA1 = pt(taperRear ? -hl * 0.28 : -hl * 0.84, hw * 0.64);
+      const rB1 = pt(taperFront ? hl * 0.44 : hl * 0.84, hw * 0.64);
+      g.lineStyle(Math.max(0.75, hw * 0.24), 0xf5c542, 0.96);
+      g.lineBetween(rA0.x, rA0.y, rB0.x, rB0.y);
+      g.lineBetween(rA1.x, rA1.y, rB1.x, rB1.y);
+      if (isFront || isRear) {
+        const tip = isFront ? pt(noseExt * 0.8, 0) : pt(-noseExt * 0.8, 0);
+        g.fillStyle(0xf5c542, 0.96);
+        g.fillCircle(tip.x, tip.y, Math.max(0.8, hw * 0.34));
+      }
+    }
+
+    if (sil === 'tgv_m_plus') {
+      // Fictional TGV M+ (390 km/h) — metallic silver roof plate, obsidian black flanks & gold racing trim
+      const sA = pt(taperRear ? -hl * 0.26 : -hl * 0.84, 0);
+      const sB = pt(taperFront ? hl * 0.42 : hl * 0.84, 0);
+      g.lineStyle(Math.max(1.0, hw * 0.72), 0xcbd5e1, 0.92);
+      g.lineBetween(sA.x, sA.y, sB.x, sB.y);
+      const gL0 = pt(taperRear ? -hl * 0.28 : -hl * 0.84, -hw * 0.66);
+      const gL1 = pt(taperFront ? hl * 0.44 : hl * 0.84, -hw * 0.66);
+      const gR0 = pt(taperRear ? -hl * 0.28 : -hl * 0.84, hw * 0.66);
+      const gR1 = pt(taperFront ? hl * 0.44 : hl * 0.84, hw * 0.66);
+      g.lineStyle(Math.max(0.8, hw * 0.26), 0xd4af37, 0.98);
+      g.lineBetween(gL0.x, gL0.y, gL1.x, gL1.y);
+      g.lineBetween(gR0.x, gR0.y, gR1.x, gR1.y);
+      if (isFront || isRear) {
+        const tip = isFront ? pt(noseExt * 0.92, 0) : pt(-noseExt * 0.92, 0);
+        const b0 = isFront ? pt(hl * 0.32, -hw * 0.56) : pt(-hl * 0.32, -hw * 0.56);
+        const b1 = isFront ? pt(hl * 0.32, hw * 0.56) : pt(-hl * 0.32, hw * 0.56);
+        g.fillStyle(0x111827, 0.96);
+        g.beginPath();
+        g.moveTo(tip.x, tip.y);
+        g.lineTo(b0.x, b0.y);
+        g.lineTo(b1.x, b1.y);
+        g.closePath();
+        g.fillPath();
+        g.lineStyle(Math.max(0.8, hw * 0.24), 0xd4af37, 0.98);
+        g.lineBetween(b0.x, b0.y, tip.x, tip.y);
+        g.lineBetween(b1.x, b1.y, tip.x, tip.y);
+      }
     }
 
     if (sil === 'scmaglev_l0' && (isFront || isRear)) {
@@ -2188,6 +2245,128 @@ export class WorldScene extends Phaser.Scene {
       const m1 = pt(taperFront ? hl * 0.44 : hl * 0.8, 0);
       g.lineStyle(Math.max(0.85, hw * 0.36), 0x38bdf8, 0.94);
       g.lineBetween(m0.x, m0.y, m1.x, m1.y);
+    }
+
+    if (sil === 'ice_1' || sil === 'ice_3' || sil === 'ice_4') {
+      // Crisp DB traffic-red side/roof stripe; ICE 3 sports a sleek red nose swoosh
+      const r0 = pt(taperRear ? -hl * 0.26 : -hl * 0.84, -hw * 0.62);
+      const r1 = pt(taperFront ? hl * 0.48 : hl * 0.84, -hw * 0.62);
+      const l0 = pt(taperRear ? -hl * 0.26 : -hl * 0.84, hw * 0.62);
+      const l1 = pt(taperFront ? hl * 0.48 : hl * 0.84, hw * 0.62);
+      g.lineStyle(Math.max(0.75, hw * 0.26), sil === 'ice_3' ? 0xdc2626 : 0xc8102e, 0.96);
+      g.lineBetween(r0.x, r0.y, r1.x, r1.y);
+      g.lineBetween(l0.x, l0.y, l1.x, l1.y);
+      if (sil === 'ice_3' && (isFront || isRear)) {
+        const tip = isFront ? pt(noseExt * 0.92, 0) : pt(-noseExt * 0.92, 0);
+        const b0 = isFront ? pt(hl * 0.35, -hw * 0.56) : pt(-hl * 0.35, -hw * 0.56);
+        const b1 = isFront ? pt(hl * 0.35, hw * 0.56) : pt(-hl * 0.35, hw * 0.56);
+        g.fillStyle(0xdc2626, 0.95);
+        g.beginPath();
+        g.moveTo(tip.x, tip.y);
+        g.lineTo(b0.x, b0.y);
+        g.lineTo(b1.x, b1.y);
+        g.closePath();
+        g.fillPath();
+      }
+      if (sil === 'ice_1' && !isPowerCar && !isFront && !isRear && carIndex === Math.floor(model.cars * 0.5)) {
+        // Raised BordRestaurant roof ridge highlight on center ICE 1 coach
+        const rc = pt(0, 0);
+        g.fillStyle(0xcbd5e1, 0.92);
+        g.fillCircle(rc.x, rc.y, Math.max(0.95, hw * 0.5));
+      }
+    }
+
+    if (sil === 'sbb_giruno') {
+      // SBB white body with vivid Swiss-red door bands & cab front cap
+      const d0 = pt(0, -hw * 0.92);
+      const d1 = pt(0, hw * 0.92);
+      g.lineStyle(Math.max(0.9, hw * 0.38), 0xe11d48, 0.94);
+      g.lineBetween(d0.x, d0.y, d1.x, d1.y);
+      if (isFront || isRear) {
+        const cap = isFront ? pt(noseExt * 0.72, 0) : pt(-noseExt * 0.72, 0);
+        g.fillStyle(0xe11d48, 0.96);
+        g.fillCircle(cap.x, cap.y, Math.max(0.85, hw * 0.44));
+      }
+    }
+
+    if (sil === 'etr_610') {
+      // Alstom New Pendolino Astoro — silver-slate roof stripe & red Giugiaro nose chevron
+      const p0 = pt(taperRear ? -hl * 0.24 : -hl * 0.82, 0);
+      const p1 = pt(taperFront ? hl * 0.42 : hl * 0.82, 0);
+      g.lineStyle(Math.max(0.75, hw * 0.28), 0x64748b, 0.88);
+      g.lineBetween(p0.x, p0.y, p1.x, p1.y);
+      if (isFront || isRear) {
+        const tip = isFront ? pt(noseExt * 0.88, 0) : pt(-noseExt * 0.88, 0);
+        const c0 = isFront ? pt(hl * 0.4, -hw * 0.65) : pt(-hl * 0.4, -hw * 0.65);
+        const c1 = isFront ? pt(hl * 0.4, hw * 0.65) : pt(-hl * 0.4, hw * 0.65);
+        g.fillStyle(0xdc2626, 0.95);
+        g.beginPath();
+        g.moveTo(tip.x, tip.y);
+        g.lineTo(c0.x, c0.y);
+        g.lineTo(c1.x, c1.y);
+        g.closePath();
+        g.fillPath();
+      }
+    }
+
+    if (sil === 'etr_500') {
+      // FS ETR 500 Frecciarossa — silver-white coaches with bold crimson arrow flanks & E.404 nose cap
+      const f0 = pt(taperRear ? -hl * 0.25 : -hl * 0.86, -hw * 0.64);
+      const f1 = pt(taperFront ? hl * 0.46 : hl * 0.86, -hw * 0.64);
+      const g0 = pt(taperRear ? -hl * 0.25 : -hl * 0.86, hw * 0.64);
+      const g1 = pt(taperFront ? hl * 0.46 : hl * 0.86, hw * 0.64);
+      g.lineStyle(Math.max(0.95, hw * 0.36), 0xc8102e, 0.98);
+      g.lineBetween(f0.x, f0.y, f1.x, f1.y);
+      g.lineBetween(g0.x, g0.y, g1.x, g1.y);
+      if (isPowerCar) {
+        const s0 = pt(-hl * 0.3, 0);
+        const s1 = pt(hl * 0.35, 0);
+        g.lineStyle(Math.max(0.8, hw * 0.32), 0xe5e7eb, 0.95);
+        g.lineBetween(s0.x, s0.y, s1.x, s1.y);
+      }
+    }
+
+    if (sil === 'etr_485') {
+      // FS ETR 485 Pendolino Frecciargento — silver body, dark graphite roof strip & crimson tapered nose tip
+      const r0 = pt(taperRear ? -hl * 0.26 : -hl * 0.84, 0);
+      const r1 = pt(taperFront ? hl * 0.44 : hl * 0.84, 0);
+      g.lineStyle(Math.max(0.85, hw * 0.36), 0x475569, 0.95);
+      g.lineBetween(r0.x, r0.y, r1.x, r1.y);
+      if (isFront || isRear) {
+        const tip = isFront ? pt(noseExt * 0.92, 0) : pt(-noseExt * 0.92, 0);
+        const c0 = isFront ? pt(hl * 0.36, -hw * 0.68) : pt(-hl * 0.36, -hw * 0.68);
+        const c1 = isFront ? pt(hl * 0.36, hw * 0.68) : pt(-hl * 0.36, hw * 0.68);
+        g.fillStyle(0xb91c1c, 0.96);
+        g.beginPath();
+        g.moveTo(tip.x, tip.y);
+        g.lineTo(c0.x, c0.y);
+        g.lineTo(c1.x, c1.y);
+        g.closePath();
+        g.fillPath();
+      }
+    }
+
+    if (sil === 'etr_600') {
+      // FS ETR 600 Frecciargento (374 km/h on 580 LGV!) — gleaming silver + dark slate flanks + vivid red arrow chevron
+      const s0 = pt(taperRear ? -hl * 0.24 : -hl * 0.84, -hw * 0.62);
+      const s1 = pt(taperFront ? hl * 0.44 : hl * 0.84, -hw * 0.62);
+      const t0 = pt(taperRear ? -hl * 0.24 : -hl * 0.84, hw * 0.62);
+      const t1 = pt(taperFront ? hl * 0.44 : hl * 0.84, hw * 0.62);
+      g.lineStyle(Math.max(0.85, hw * 0.32), 0xdc2626, 0.96);
+      g.lineBetween(s0.x, s0.y, s1.x, s1.y);
+      g.lineBetween(t0.x, t0.y, t1.x, t1.y);
+      if (isFront || isRear) {
+        const tip = isFront ? pt(noseExt * 0.94, 0) : pt(-noseExt * 0.94, 0);
+        const c0 = isFront ? pt(hl * 0.38, -hw * 0.72) : pt(-hl * 0.38, -hw * 0.72);
+        const c1 = isFront ? pt(hl * 0.38, hw * 0.72) : pt(-hl * 0.38, hw * 0.72);
+        g.fillStyle(0xdc2626, 0.98);
+        g.beginPath();
+        g.moveTo(tip.x, tip.y);
+        g.lineTo(c0.x, c0.y);
+        g.lineTo(c1.x, c1.y);
+        g.closePath();
+        g.fillPath();
+      }
     }
 
     if (isDmuX72500) {

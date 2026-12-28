@@ -71,11 +71,17 @@ function tryExpand(engine: InstanceType<typeof RailEmpireEngine>, state: GameSta
     : 'classic_160';
 
   const connected = getCompanyConnectedCities(state, 'player');
+  const connectedSet = new Set(connected);
+  const lockedSet = new Set(config.world.continents.filter((c) => c.lockedByDefault).map((c) => c.id));
+  const unlockedSet = new Set(p.unlockedRegions ?? []);
+  const candidateCities = config.world.cities.filter(
+    (c) => !lockedSet.has(c.continent) || state.mode === 'sandbox' || unlockedSet.has(c.continent)
+  );
   const candidates: Array<{ from: string; to: string; score: number }> = [];
-  for (const fromId of connected) {
-    for (const city of config.world.cities) {
+  for (const fromId of connected.slice(0, 8)) {
+    for (const city of candidateCities) {
       if (city.id === fromId) continue;
-      if (connected.includes(city.id) && connected.length < 18) continue;
+      if (connectedSet.has(city.id) && connected.length < 18) continue;
       if (getTrackBetween(state, 'player', fromId, city.id)) continue;
       const prev = engine.getTrackPreview(state, 'player', fromId, city.id, lineClass);
       if (!prev || !prev.allowed) continue;
@@ -130,7 +136,8 @@ let maxRegions = 0;
 let maxLgv = 0;
 const anomalies: string[] = [];
 
-console.log(`=== Rail Empire France Monte Carlo Simulation (${diffs.length * RUNS_PER_DIFF} games × 60 periods) ===`);
+console.log(`=== Rail Empire Europe Monte Carlo Simulation (${diffs.length * RUNS_PER_DIFF} games × 60 periods) ===`);
+const sharedEngine = new RailEmpireEngine(config);
 
 for (const diff of diffs) {
   let sumNw = 0;
@@ -139,7 +146,7 @@ for (const diff of diffs) {
 
   for (let i = 0; i < RUNS_PER_DIFF; i++) {
     totalGames++;
-    const engine = new RailEmpireEngine(config);
+    const engine = sharedEngine;
     const state = engine.createNewGame({ seed: 10000 + diffs.indexOf(diff) * 500 + i, difficulty: diff, includeRivals: true });
     state.companies.player.autoBuyShortage = true;
 
@@ -210,7 +217,7 @@ for (const diff of diffs) {
 console.log(`First profit <= 2 periods (6h game / <=3m @ 2x): ${firstProfitPass}/${totalGames}`);
 console.log(`Arbitrage wins: ${arbitrageWins}/${totalGames} (must be 0)`);
 console.log(`Crisis recovery (deep -$65k debt -> positive): ${crisisRecoveries}/${crisisTotal}`);
-console.log(`Peak network: ${maxCities} cities, ${maxRegions}/16 regions, ${maxLgv} LGV segments`);
+console.log(`Peak network: ${maxCities} cities, ${maxRegions}/${config.world.continents.length} regions, ${maxLgv} LGV segments`);
 console.log(`Anomalies: ${anomalies.length}`);
 if (anomalies.length > 0 || arbitrageWins > 0 || crisisRecoveries < crisisTotal) {
   console.error('SIMULATION FAILED:', anomalies);

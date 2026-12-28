@@ -187,13 +187,18 @@ function projectLonLat(lon: number, lat: number, world?: WorldConfig): Point2D |
   };
 }
 
-/** Checks if a corridor crosses the English Channel between Southern England and mainland Europe. */
+/** Checks if a region sits across the English Channel on Great Britain. */
+export function isUkRegion(continent?: string): boolean {
+  return continent === 'south_england' || continent === 'uk_midlands_north';
+}
+
+/** Checks if a corridor crosses the English Channel between Great Britain and mainland Europe. */
 export function isChannelTunnelPair(
   a: Partial<Pick<CityConfig, 'continent' | 'lon' | 'lat'>>,
   b: Partial<Pick<CityConfig, 'continent' | 'lon' | 'lat'>>
 ): boolean {
-  const aUk = a.continent === 'south_england';
-  const bUk = b.continent === 'south_england';
+  const aUk = isUkRegion(a.continent);
+  const bUk = isUkRegion(b.continent);
   return aUk !== bUk;
 }
 
@@ -232,7 +237,7 @@ export function buildSegmentWaypoints(
     const frPortal = projectLonLat(1.815, 50.935, world); // Coquelles (Calais)
     const ukPortal = projectLonLat(1.18, 51.085, world); // Folkestone
     if (frPortal && ukPortal) {
-      const aIsUk = a.continent === 'south_england';
+      const aIsUk = isUkRegion(a.continent);
       const p1 = aIsUk ? ukPortal : frPortal;
       const p2 = aIsUk ? frPortal : ukPortal;
       const nodes: Point2D[] = [a];
@@ -313,16 +318,46 @@ export function distanceBetweenKm(
   return Math.max(25, Math.hypot(b.x - a.x, b.y - a.y) * world.kmPerUnit);
 }
 
-/** Checks if a line crosses any French river polyline directly. */
+const riverBboxCache = new WeakMap<
+  WorldConfig,
+  Array<{ minX: number; minY: number; maxX: number; maxY: number; points: Point2D[] }>
+>();
+
+/** Checks if a line crosses any European river polyline directly (with cached AABB rejection). */
 function segmentCrossesRiver(a: Point2D, b: Point2D, world: WorldConfig): boolean {
+  let bboxes = riverBboxCache.get(world);
+  if (!bboxes) {
+    bboxes = world.rivers.map((river) => {
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (const p of river.points) {
+        if (p.x < minX) minX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y > maxY) maxY = p.y;
+      }
+      return { minX, minY, maxX, maxY, points: river.points };
+    });
+    riverBboxCache.set(world, bboxes);
+  }
+
+  const sMinX = Math.min(a.x, b.x);
+  const sMaxX = Math.max(a.x, b.x);
+  const sMinY = Math.min(a.y, b.y);
+  const sMaxY = Math.max(a.y, b.y);
+
   const ccw = (p1: Point2D, p2: Point2D, p3: Point2D) =>
     (p3.y - p1.y) * (p2.x - p1.x) > (p2.y - p1.y) * (p3.x - p1.x);
   const intersects = (p1: Point2D, p2: Point2D, p3: Point2D, p4: Point2D) =>
     ccw(p1, p3, p4) !== ccw(p2, p3, p4) && ccw(p1, p2, p3) !== ccw(p1, p2, p4);
 
-  for (const river of world.rivers) {
-    for (let i = 0; i < river.points.length - 1; i++) {
-      if (intersects(a, b, river.points[i], river.points[i + 1])) return true;
+  for (const river of bboxes) {
+    if (sMaxX < river.minX || sMinX > river.maxX || sMaxY < river.minY || sMinY > river.maxY) continue;
+    const pts = river.points;
+    for (let i = 0; i < pts.length - 1; i++) {
+      if (intersects(a, b, pts[i], pts[i + 1])) return true;
     }
   }
   return false;
@@ -354,7 +389,7 @@ export function evaluateTrackProposal(
     // Realistic Eurostar routing via Coquelles (Calais) <-> Folkestone portal
     const frP = { x: 0, y: 0, lon: 1.815, lat: 50.935 };
     const ukP = { x: 0, y: 0, lon: 1.18, lat: 51.085 };
-    const aIsUk = cityA.continent === 'south_england';
+    const aIsUk = isUkRegion(cityA.continent);
     const d1 = distanceBetweenKm(cityA, aIsUk ? ukP : frP, config.world);
     const dMid = 50.4; // Real Channel Tunnel rail length (km)
     const d2 = distanceBetweenKm(aIsUk ? frP : ukP, cityB, config.world);

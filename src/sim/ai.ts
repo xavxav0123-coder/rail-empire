@@ -302,17 +302,40 @@ export function runRivalAiTurn(
   const myTracks = state.tracks.filter((t) => t.companyId === rival.id);
 
   // 5) Unlock international regions using the EXACT same unlock cash/RP/city gates as the player!
+  const ALL_INTL_REGIONS = new Set([
+    'west_germany',
+    'north_italy',
+    'south_england',
+    'switzerland_li',
+    'west_austria',
+    'south_germany',
+    'north_east_germany',
+    'central_south_italy',
+    'north_spain',
+    'uk_midlands_north',
+  ]);
   const lockedRegions = config.world.continents.filter((c) => c.lockedByDefault);
   const shouldAttemptUnlock =
     rival.strategy === 'international' ||
     (rival.strategy === 'express' && myTracks.length >= 4) ||
     (rival.strategy === 'budget' && myTracks.length >= 7);
   if (state.mode !== 'sandbox' && shouldAttemptUnlock) {
-    // International expander prioritizes foreign countries first!
+    // International expander prioritizes foreign countries across Europe!
     const regionOrder = [...lockedRegions].sort((a, b) => {
       if (rival.strategy === 'international') {
-        const order: Record<string, number> = { south_england: 0, west_germany: 1, north_italy: 2 };
-        return (order[a.id] ?? 3) - (order[b.id] ?? 3);
+        const order: Record<string, number> = {
+          switzerland_li: 0,
+          west_germany: 1,
+          north_italy: 2,
+          south_england: 3,
+          north_spain: 4,
+          south_germany: 5,
+          west_austria: 6,
+          central_south_italy: 7,
+          north_east_germany: 8,
+          uk_midlands_north: 9,
+        };
+        return (order[a.id] ?? 12) - (order[b.id] ?? 12);
       }
       return (a.unlockCostCash ?? 0) - (b.unlockCostCash ?? 0);
     });
@@ -386,19 +409,46 @@ export function runRivalAiTurn(
   const profitHealthy = company.lastMonthProfit >= -1000 || myTracks.length < 2;
 
   if (myTracks.length < maxTracksCap && company.cash > expandMinCash && profitHealthy) {
+    const cityById = new Map(config.world.cities.map((c) => [c.id, c]));
+    const lockedSet = new Set(config.world.continents.filter((c) => c.lockedByDefault).map((c) => c.id));
+    const unlockedSet = new Set(company.unlockedRegions ?? []);
+    const connectedSet = new Set(connected);
+    const connectedContinents = new Set<string>();
+    for (const cid of connected) {
+      const cc = cityById.get(cid);
+      if (cc) connectedContinents.add(cc.continent);
+    }
+    const existingEdgeSet = new Set<string>();
+    for (const t of myTracks) {
+      existingEdgeSet.add(`${t.cityA}|${t.cityB}`);
+      existingEdgeSet.add(`${t.cityB}|${t.cityA}`);
+    }
+    const playerEdgeSet = new Set<string>();
+    if (!isScenic) {
+      for (const t of state.tracks) {
+        if (t.companyId === 'player') {
+          playerEdgeSet.add(`${t.cityA}|${t.cityB}`);
+          playerEdgeSet.add(`${t.cityB}|${t.cityA}`);
+        }
+      }
+    }
+    const nonElecCount = myTracks.filter((t) => t.lineClass === 'nonelec_120').length;
+    const unlockedCities = config.world.cities.filter(
+      (c) => !lockedSet.has(c.continent) || state.mode === 'sandbox' || unlockedSet.has(c.continent)
+    );
+
     // Allow building from hubs + frontier cities across France & unlocked foreign regions
     const fromCandidates = [...connected]
       .sort((a, b) => {
-        const ca = config.world.cities.find((c) => c.id === a);
-        const cbCity = config.world.cities.find((c) => c.id === b);
-        const intlA = rival.strategy === 'international' && ca?.continent && ['west_germany', 'north_italy', 'south_england'].includes(ca.continent) ? 2 : 0;
-        const intlB = rival.strategy === 'international' && cbCity?.continent && ['west_germany', 'north_italy', 'south_england'].includes(cbCity.continent) ? 2 : 0;
+        const ca = cityById.get(a);
+        const cbCity = cityById.get(b);
+        const intlA = rival.strategy === 'international' && ca?.continent && ALL_INTL_REGIONS.has(ca.continent) ? 2 : 0;
+        const intlB = rival.strategy === 'international' && cbCity?.continent && ALL_INTL_REGIONS.has(cbCity.continent) ? 2 : 0;
         return intlB + (cbCity?.population ?? 0) - (intlA + (ca?.population ?? 0));
       })
       .slice(0, 8);
 
-    const isIntlRegion = (continent: string) =>
-      continent === 'west_germany' || continent === 'north_italy' || continent === 'south_england';
+    const isIntlRegion = (continent: string) => ALL_INTL_REGIONS.has(continent);
 
     let bestEdge: {
       from: string;
@@ -410,21 +460,31 @@ export function runRivalAiTurn(
     } | null = null;
 
     for (const fromId of fromCandidates) {
-      const fromCity = config.world.cities.find((c) => c.id === fromId);
+      const fromCity = cityById.get(fromId);
       if (!fromCity) continue;
 
-      for (const toCity of config.world.cities) {
+      // Fast pre-rank before running expensive terrain/river spline sampling
+      const shortlisted: Array<{ toCity: (typeof config.world.cities)[number]; distKm: number }> = [];
+      for (const toCity of unlockedCities) {
         if (toCity.id === fromId) continue;
-        const reg = config.world.continents.find((c) => c.id === toCity.continent);
-        if (reg?.lockedByDefault && state.mode !== 'sandbox' && !company.unlockedRegions?.includes(toCity.continent)) {
-          continue;
-        }
+        if (existingEdgeSet.has(`${fromId}|${toCity.id}`)) continue;
         const distKm = distanceBetweenKm(fromCity, toCity, config.world);
         if (distKm > maxKm || distKm < 55) continue;
-        if (getTrackBetween(state, rival.id, fromId, toCity.id)) continue;
+        shortlisted.push({ toCity, distKm });
+      }
+      shortlisted.sort((a, b) => {
+        const scoreOf = (item: { toCity: (typeof config.world.cities)[number]; distKm: number }) => {
+          const tc = item.toCity;
+          const unserved = connectedSet.has(tc.id) ? 0.35 : 1.65;
+          const intl = isIntlRegion(tc.continent) ? (rival.strategy === 'international' ? 2.6 : 1.25) : 1.0;
+          const hub = tc.isHub ? (rival.strategy === 'express' ? 2.0 : 1.25) : 1.0;
+          return (Math.sqrt(tc.population + 0.1) * unserved * intl * hub) / (item.distKm + 75);
+        };
+        return scoreOf(b) - scoreOf(a);
+      });
 
+      for (const { toCity, distKm } of shortlisted.slice(0, 32)) {
         let pickClass: LineClass = 'classic_160';
-        const nonElecCount = myTracks.filter((t) => t.lineClass === 'nonelec_120').length;
         if (rival.strategy === 'budget') {
           pickClass =
             (techFx.intercity200Unlock || company.eraReached >= 2) && toCity.isHub && distKm >= 170 && company.cash > 160000
@@ -470,9 +530,9 @@ export function runRivalAiTurn(
         if (prop.cashCost > (company.cash - reserveCash * 0.5) * 0.85) continue;
 
         const popProduct = Math.sqrt(Math.max(0.05, fromCity.population) * Math.max(0.05, toCity.population));
-        const unservedBonus = connected.includes(toCity.id) ? 0.32 : 1.65;
+        const unservedBonus = connectedSet.has(toCity.id) ? 0.32 : 1.65;
         const playerBusyBonus =
-          playerServesPair(state, fromId, toCity.id) && !isScenic
+          !isScenic && playerEdgeSet.has(`${fromId}|${toCity.id}`)
             ? isTycoon
               ? 1.55
               : 1.25
@@ -492,10 +552,7 @@ export function runRivalAiTurn(
           if (distKm >= 200 && distKm <= 650) strategyScore *= 1.4;
         } else if (rival.strategy === 'budget') {
           // Loves affordable dense regional connections & occasional cross-border links once unlocked
-          const budgetIntlBonus = crossBorder && !connected.some((cid) => {
-            const cc = config.world.cities.find((x) => x.id === cid);
-            return cc?.continent === toCity.continent;
-          })
+          const budgetIntlBonus = crossBorder && !connectedContinents.has(toCity.continent)
             ? 2.8
             : countryJump
             ? 1.35
@@ -505,7 +562,7 @@ export function runRivalAiTurn(
               Math.max(8500, prop.cashCost)) *
             (distKm <= 260 ? 1.4 : crossBorder ? 1.2 : 0.8);
         } else {
-          // International expander strongly chases cross-border routes into England, Germany, Italy!
+          // International expander strongly chases cross-border routes across Europe!
           strategyScore *=
             toCity.prosperity *
             (crossBorder ? 3.2 : countryJump ? 2.2 : toCity.isHub ? 1.25 : 0.9);

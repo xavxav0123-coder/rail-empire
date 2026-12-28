@@ -644,7 +644,7 @@ export class GameUI {
             <div class="region-card active" style="cursor:default;">
               <span class="tag">${esc(region.difficultyTag)} · 1 real sec = 1 game min</span>
               <h4>${esc(region.name)}</h4>
-              <p>${esc(region.description)} Start with Paris Lv.2 station and a 4-car <strong>Alstom Coradia Régiolis</strong> (160 km/h), including Corsica and all 16 regions!</p>
+              <p>${esc(region.description)} Start with Paris Lv.2 station and a 4-car <strong>Alstom Coradia Régiolis</strong> (160 km/h), including Corsica and all ${this.config.world.continents.length} regions!</p>
             </div>
           </div>
 
