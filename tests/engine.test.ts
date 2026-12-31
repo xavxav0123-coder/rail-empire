@@ -1678,3 +1678,261 @@ describe('TGV M+ (390 km/h) & Updated .italo AGV 575 Icon', () => {
     }
   });
 });
+
+describe('Detailed Stations (multi-station, through/terminus, levels, relocate, route transfer, migration)', () => {
+  it('initializes one DetailedStation per company per served city and maps rival routes cleanly', () => {
+    const engine = new RailEmpireEngine(GAME_CONFIG);
+    const state = engine.createNewGame({ seed: 7101, mode: 'sandbox', startingEra: 1, includeRivals: true });
+
+    expect(Array.isArray(state.stationNodes)).toBe(true);
+    for (const cid of ['player', 'ironclad', 'atlas', 'emerald'] as const) {
+      const served = Object.keys(state.companies[cid].stations);
+      expect(served.length).toBeGreaterThanOrEqual(cid === 'player' ? 1 : 2);
+      for (const cityId of served) {
+        const list = engine.getStationsInCity(state, cityId, cid);
+        expect(list.length, `${cid} station in ${cityId}`).toBeGreaterThanOrEqual(1);
+        expect(list[0].platforms).toBeGreaterThanOrEqual(2);
+        expect(list[0].stationType).toBe('through');
+      }
+    }
+
+    for (const rt of state.routes) {
+      expect(rt.stationIds?.length).toBe(rt.cityIds.length);
+      for (let i = 0; i < rt.cityIds.length; i++) {
+        const st = engine.getStationById(state, rt.stationIds![i]);
+        expect(st).toBeDefined();
+        expect(st!.companyId).toBe(rt.companyId);
+        expect(st!.cityId).toBe(rt.cityIds[i]);
+      }
+    }
+  });
+
+  it('migrates an old v2 save without stationNodes or route.stationIds without losing levels, routes, or trains', () => {
+    const engine = new RailEmpireEngine(GAME_CONFIG);
+    const state = engine.createNewGame({ seed: 7102, mode: 'sandbox', startingEra: 2, includeRivals: true });
+    state.companies.player.cash = 50_000_000;
+    state.companies.player.autoBuyShortage = true;
+
+    expect(engine.buildTrack(state, 'player', 'paris', 'orleans', 'classic_160').ok).toBe(true);
+    expect(engine.upgradeStation(state, 'player', 'paris').ok).toBe(true); // Lv.2 -> Lv.3
+    const rt = engine.createRoute(state, 'player', ['paris', 'orleans'], 'Legacy Express', 1.0);
+    expect(rt.ok).toBe(true);
+    const tr = state.trains.find((t) => t.companyId === 'player')!;
+    expect(engine.assignTrainToRoute(state, 'player', tr.id, rt.id!).ok).toBe(true);
+
+    const savedTracks = state.tracks.length;
+    const savedTrains = state.trains.length;
+    const savedCash = state.companies.player.cash;
+
+    // Strip new fields to simulate pre-station legacy save JSON!
+    const legacySave = JSON.parse(JSON.stringify(state)) as typeof state;
+    delete legacySave.stationNodes;
+    for (const r of legacySave.routes) delete r.stationIds;
+
+    engine.hydrateLoadedState(legacySave);
+
+    expect(legacySave.tracks.length).toBe(savedTracks);
+    expect(legacySave.trains.length).toBe(savedTrains);
+    expect(legacySave.companies.player.cash).toBe(savedCash);
+    const parisStations = engine.getStationsInCity(legacySave, 'paris', 'player');
+    expect(parisStations.length).toBe(1);
+    expect(parisStations[0].level).toBe(3);
+    expect(parisStations[0].platforms).toBe(6);
+    const migratedRoute = legacySave.routes.find((r) => r.id === rt.id!)!;
+    expect(migratedRoute.stationIds).toEqual([
+      parisStations[0].id,
+      engine.getStationsInCity(legacySave, 'orleans', 'player')[0].id,
+    ]);
+  });
+
+  it('builds multiple stations in one city, upgrades size/platforms/running costs, and enforces max limit', () => {
+    const engine = new RailEmpireEngine(GAME_CONFIG);
+    const state = engine.createNewGame({ seed: 7103, mode: 'sandbox', startingEra: 2, includeRivals: false });
+    state.companies.player.cash = 10_000_000;
+
+    const throughCost = engine.getNewStationCost(state, 'player', 'paris', 'through');
+    const termCost = engine.getNewStationCost(state, 'player', 'paris', 'terminus');
+    expect(termCost).toBeLessThan(throughCost);
+
+    const b1 = engine.buildStation(state, 'player', 'paris', { name: 'Paris-Nord', stationType: 'terminus' });
+    expect(b1.ok, b1.reason).toBe(true);
+    const cashAfterB1 = state.companies.player.cash;
+    expect(cashAfterB1).toBe(10_000_000 - termCost);
+
+    const nord = engine.getStationById(state, b1.id!)!;
+    expect(nord.name).toBe('Paris-Nord');
+    expect(nord.stationType).toBe('terminus');
+    expect(nord.level).toBe(1);
+    expect(nord.platforms).toBe(2);
+
+    const lv1Upkeep = GAME_CONFIG.balance.stationLevels[0].monthlyUpkeep;
+    const lv2Upkeep = GAME_CONFIG.balance.stationLevels[1].monthlyUpkeep;
+    const lv3Upkeep = GAME_CONFIG.balance.stationLevels[2].monthlyUpkeep;
+    expect(lv2Upkeep).toBeGreaterThan(lv1Upkeep);
+    expect(lv3Upkeep).toBeGreaterThan(lv2Upkeep);
+
+    expect(engine.upgradeDetailedStation(state, 'player', nord.id).ok).toBe(true);
+    expect(nord.level).toBe(2);
+    expect(nord.platforms).toBe(4);
+    expect(engine.upgradeDetailedStation(state, 'player', nord.id).ok).toBe(true);
+    expect(nord.level).toBe(3);
+    expect(nord.platforms).toBe(6);
+    expect(state.companies.player.stations.paris.level).toBe(3);
+
+    // Fill up to max 4 stations, then confirm 5th is blocked
+    expect(engine.buildStation(state, 'player', 'paris', { stationType: 'through' }).ok).toBe(true);
+    expect(engine.buildStation(state, 'player', 'paris', { stationType: 'through' }).ok).toBe(true);
+    expect(engine.getStationsInCity(state, 'paris', 'player').length).toBe(4);
+    expect(engine.buildStation(state, 'player', 'paris', { stationType: 'through' }).ok).toBe(false);
+  });
+
+  it('converts between through and terminus for a cost and adds reversal dwell time at terminus', () => {
+    const runAndMeasureDwell = (targetType: 'through' | 'terminus') => {
+      const engine = new RailEmpireEngine(GAME_CONFIG);
+      const state = engine.createNewGame({ seed: 7104, mode: 'sandbox', startingEra: 2, includeRivals: false });
+      state.companies.player.cash = 10_000_000;
+      state.companies.player.autoBuyShortage = true;
+
+      expect(engine.buildTrack(state, 'player', 'paris', 'orleans', 'classic_160').ok).toBe(true);
+      const orlSt = engine.getPrimaryStationInCity(state, 'player', 'orleans')!;
+      if (targetType === 'terminus') {
+        const cost = engine.getStationTypeChangeCost(state, 'player', orlSt.id, 'terminus');
+        const before = state.companies.player.cash;
+        expect(engine.changeStationType(state, 'player', orlSt.id, 'terminus').ok).toBe(true);
+        expect(state.companies.player.cash).toBe(before - cost);
+        expect(orlSt.stationType).toBe('terminus');
+      }
+      const rt = engine.createRoute(state, 'player', ['paris', 'orleans'], 'Dwell Check', 1.0);
+      const tr = state.trains.find((t) => t.companyId === 'player')!;
+      expect(engine.assignTrainToRoute(state, 'player', tr.id, rt.id!).ok).toBe(true);
+
+      let arrivalDwell = 0;
+      let sawReversing = false;
+      for (let i = 0; i < 400; i++) {
+        engine.step(state, 1);
+        if (tr.currentCityId === 'orleans' && tr.dwellTimer > arrivalDwell) {
+          arrivalDwell = tr.dwellTimer;
+          if (tr.reversingAtStationId === orlSt.id) sawReversing = true;
+        }
+        if (arrivalDwell > 0 && tr.currentCityId === 'orleans' && tr.dwellTimer === 0) break;
+      }
+      return { arrivalDwell, sawReversing, cleared: tr.reversingAtStationId === null };
+    };
+
+    const throughRes = runAndMeasureDwell('through');
+    const termRes = runAndMeasureDwell('terminus');
+    expect(throughRes.arrivalDwell).toBeGreaterThan(0);
+    expect(throughRes.sawReversing).toBe(false);
+    expect(termRes.sawReversing).toBe(true);
+    expect(termRes.cleared).toBe(true);
+    expect(termRes.arrivalDwell).toBeGreaterThan(throughRes.arrivalDwell + 2.5);
+  });
+
+  it('relocates a station with exact itemized quote, preserves level/routes, reconnects tracks, and persists after reload', () => {
+    const engine = new RailEmpireEngine(GAME_CONFIG);
+    const state = engine.createNewGame({ seed: 7105, mode: 'sandbox', startingEra: 2, includeRivals: false });
+    state.companies.player.cash = 10_000_000;
+    state.companies.player.autoBuyShortage = true;
+
+    expect(engine.buildTrack(state, 'player', 'paris', 'orleans', 'classic_160').ok).toBe(true);
+    expect(engine.buildTrack(state, 'player', 'paris', 'chartres', 'classic_160').ok).toBe(true);
+    const parisSt = engine.getPrimaryStationInCity(state, 'player', 'paris')!;
+    const rt = engine.createRoute(state, 'player', ['paris', 'orleans'], 'Reloc Route', 1.0);
+    const tr = state.trains.find((t) => t.companyId === 'player')!;
+    expect(engine.assignTrainToRoute(state, 'player', tr.id, rt.id!).ok).toBe(true);
+
+    const quote = engine.getStationRelocateQuote(state, 'player', parisSt.id, 18, -12);
+    expect(quote.ok).toBe(true);
+    expect(quote.trackCount).toBe(2);
+    expect(quote.totalCost).toBe(quote.baseCost + quote.levelCost + quote.distanceCost + quote.reconnectCost);
+
+    // An unserved 2nd station in the same city charges $0 track reconnection fee!
+    const extraRes = engine.buildStation(state, 'player', 'paris', { name: 'Paris-Est', stationType: 'terminus' });
+    expect(extraRes.ok).toBe(true);
+    const extraQuote = engine.getStationRelocateQuote(state, 'player', extraRes.id!, -15, -14);
+    expect(extraQuote.ok).toBe(true);
+    expect(extraQuote.trackCount).toBe(0);
+    expect(extraQuote.reconnectCost).toBe(0);
+
+    const beforeCash = state.companies.player.cash;
+    const prevLevel = parisSt.level;
+    const prevPlatforms = parisSt.platforms;
+    expect(engine.relocateStation(state, 'player', parisSt.id, 18, -12).ok).toBe(true);
+    expect(state.companies.player.cash).toBe(beforeCash - quote.totalCost);
+    expect(parisSt.level).toBe(prevLevel);
+    expect(parisSt.platforms).toBe(prevPlatforms);
+    expect(parisSt.offsetX).toBe(quote.clampedOffsetX);
+    expect(parisSt.offsetY).toBe(quote.clampedOffsetY);
+    expect(state.routes.find((r) => r.id === rt.id!)!.stationIds![0]).toBe(parisSt.id);
+
+    const parisCity = GAME_CONFIG.world.cities.find((c) => c.id === 'paris')!;
+    for (const seg of state.tracks.filter((t) => t.companyId === 'player' && (t.cityA === 'paris' || t.cityB === 'paris'))) {
+      const end = seg.cityA === 'paris' ? seg.waypoints[0] : seg.waypoints[seg.waypoints.length - 1];
+      expect(Math.hypot(end.x - (parisCity.x + parisSt.offsetX), end.y - (parisCity.y + parisSt.offsetY))).toBeLessThan(1.5);
+    }
+
+    // Confirm reload preserves relocated station and connected track endpoints
+    const cloned = JSON.parse(JSON.stringify(state)) as typeof state;
+    engine.hydrateLoadedState(cloned);
+    const reParis = engine.getStationById(cloned, parisSt.id)!;
+    expect(reParis.offsetX).toBe(quote.clampedOffsetX);
+    expect(reParis.offsetY).toBe(quote.clampedOffsetY);
+    for (const seg of cloned.tracks.filter((t) => t.companyId === 'player' && (t.cityA === 'paris' || t.cityB === 'paris'))) {
+      const end = seg.cityA === 'paris' ? seg.waypoints[0] : seg.waypoints[seg.waypoints.length - 1];
+      expect(Math.hypot(end.x - (parisCity.x + reParis.offsetX), end.y - (parisCity.y + reParis.offsetY))).toBeLessThan(1.5);
+    }
+  });
+
+  it('adds, moves, and removes routes safely without ever deleting or stranding trains', () => {
+    const engine = new RailEmpireEngine(GAME_CONFIG);
+    const state = engine.createNewGame({ seed: 7106, mode: 'sandbox', startingEra: 2, includeRivals: false });
+    state.companies.player.cash = 10_000_000;
+    state.companies.player.autoBuyShortage = true;
+
+    expect(engine.buildTrack(state, 'player', 'paris', 'orleans', 'classic_160').ok).toBe(true);
+    expect(engine.buildTrack(state, 'player', 'orleans', 'tours', 'classic_160').ok).toBe(true);
+
+    const paris1 = engine.getPrimaryStationInCity(state, 'player', 'paris')!;
+    const paris2Res = engine.buildStation(state, 'player', 'paris', { name: 'Paris-Austerlitz', stationType: 'terminus' });
+    expect(paris2Res.ok).toBe(true);
+    const paris2 = engine.getStationById(state, paris2Res.id!)!;
+    const toursSt = engine.getPrimaryStationInCity(state, 'player', 'tours')!;
+
+    // Create route Orleans <-> Tours, then extend it to Paris-Austerlitz via addRouteToStation!
+    const rt = engine.createRoute(state, 'player', ['orleans', 'tours'], 'Loire Express', 1.0);
+    const tr = state.trains.find((t) => t.companyId === 'player')!;
+    const totalTrainsBefore = state.trains.length;
+    expect(engine.assignTrainToRoute(state, 'player', tr.id, rt.id!).ok).toBe(true);
+    expect(engine.addRouteToStation(state, 'player', paris2.id, rt.id!, 'prepend').ok).toBe(true);
+    const routeObj = state.routes.find((r) => r.id === rt.id!)!;
+    expect(routeObj.cityIds).toEqual(['paris', 'orleans', 'tours']);
+    expect(routeObj.stationIds![0]).toBe(paris2.id);
+
+    // Move Paris stop from Paris-Austerlitz to Paris-Lyon
+    expect(engine.moveRouteToStation(state, 'player', routeObj.id, 0, paris1.id).ok).toBe(true);
+    expect(routeObj.stationIds![0]).toBe(paris1.id);
+    expect(tr.routeId).toBe(routeObj.id);
+
+    // Remove end stop Tours (3 -> 2 stops) — train keeps running!
+    expect(engine.removeRouteFromStation(state, 'player', toursSt.id, routeObj.id).ok).toBe(true);
+    expect(routeObj.cityIds).toEqual(['paris', 'orleans']);
+    expect(tr.routeId).toBe(routeObj.id);
+    expect(state.trains.length).toBe(totalTrainsBefore);
+
+    // Remove 2-stop route from Paris-Lyon when Paris-Austerlitz exists -> safely transfers to sibling station!
+    const remSibling = engine.removeRouteFromStation(state, 'player', paris1.id, routeObj.id);
+    expect(remSibling.ok).toBe(true);
+    expect(routeObj.stationIds![0]).toBe(paris2.id);
+    expect(tr.routeId).toBe(routeObj.id);
+
+    // Remove 2-stop route from Orleans (NO sibling station in Orleans) -> route removed, train parked in depot (NOT deleted!)
+    const orlSt = engine.getPrimaryStationInCity(state, 'player', 'orleans')!;
+    const remDepot = engine.removeRouteFromStation(state, 'player', orlSt.id, routeObj.id);
+    expect(remDepot.ok).toBe(true);
+    expect(state.routes.find((r) => r.id === routeObj.id)).toBeUndefined();
+    expect(state.trains.length).toBe(totalTrainsBefore);
+    expect(tr.routeId).toBeNull();
+    expect(tr.motionPhase).toBe('depot');
+  });
+});
+

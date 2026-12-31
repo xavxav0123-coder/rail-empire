@@ -122,6 +122,18 @@ class RailEmpireApp {
       }),
       callbacks: {
         onCityClick: (cityId: string) => this.handleCityClick(cityId),
+        onStationClick: (stationId: string, cityId: string) => {
+          this.audio.unlock();
+          this.audio.playCue('click');
+          this.ui.openStation(stationId, cityId);
+          this.ui.forceRefresh(this.state, this.settings);
+        },
+        onRelocateMapPick: (stationId: string, offsetX: number, offsetY: number) => {
+          this.audio.unlock();
+          this.audio.playCue('click');
+          this.ui.setRelocatePreviewOffset(stationId, offsetX, offsetY);
+          this.ui.forceRefresh(this.state, this.settings);
+        },
         onCityHover: (cityId: string | null, sx: number, sy: number) =>
           this.ui.setHover(cityId, sx, sy),
         onTrainClick: (trainId: string) => {

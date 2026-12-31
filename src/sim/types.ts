@@ -483,12 +483,29 @@ export interface BalanceConfig {
     level: number;
     name: string;
     upgradeCost: number;
+    platforms: number;
     capacity: number;
     boardingRate: number;
     comfortBonus: number;
+    demandBonus: number;
     monthlyRent: number;
     monthlyUpkeep: number;
   }>;
+  stationOps: {
+    newStationBaseCost: number;
+    newStationPerExistingCost: number;
+    terminusCostMult: number;
+    typeChangeCostBase: number;
+    typeChangeCostPerLevel: number;
+    relocateBaseCost: number;
+    relocateCostPerLevel: number;
+    relocateCostPerUnit: number;
+    relocateCostPerTrack: number;
+    terminusReverseExtraMinutes: number;
+    maxStationsPerCityPerCompany: number;
+    detailZoomThreshold: number;
+    maxOffsetRadius: number;
+  };
   staffRoles: Record<
     StaffRole,
     {
@@ -576,11 +593,28 @@ export interface TrackSegment {
   monthlyRevenue: number;
 }
 
+export type StationType = 'through' | 'terminus';
+
 export interface StationState {
   cityId: string;
   companyId: CompanyId;
   level: number;
   builtMonth: number;
+}
+
+export interface DetailedStation {
+  id: string;
+  cityId: string;
+  companyId: CompanyId;
+  name: string;
+  stationType: StationType;
+  level: number;
+  platforms: number;
+  offsetX: number;
+  offsetY: number;
+  angle: number;
+  builtMonth: number;
+  relocatedCount?: number;
 }
 
 export interface WaitingGroup {
@@ -603,6 +637,8 @@ export interface RouteState {
   companyId: CompanyId;
   name: string;
   cityIds: string[];
+  /** Parallel array mapping each route stop index to a DetailedStation.id in that city */
+  stationIds?: string[];
   loop: boolean;
   fareMultiplier: number;
   active: boolean;
@@ -650,6 +686,7 @@ export interface TrainState {
   repairProgress: number;
   breakdownCount: number;
   dwellTimer: number; // game minutes remaining at station
+  reversingAtStationId?: string | null;
   lifetimePassengers: number;
   lifetimeRevenue: number;
   distanceTraveledKm: number;
@@ -850,6 +887,7 @@ export interface GameState {
   tracks: TrackSegment[];
   routes: RouteState[];
   trains: TrainState[];
+  stationNodes?: DetailedStation[];
   cities: Record<string, CityState>;
   market: MarketState;
   activeEvents: ActiveEvent[];

@@ -256,10 +256,22 @@ export function computeNetWorth(
       }
     }
   }
-  for (const st of Object.values(company.stations)) {
-    for (let lv = 2; lv <= st.level; lv++) {
-      const spec = config.balance.stationLevels.find((s) => s.level === lv);
-      if (spec) total += spec.upgradeCost * 0.75;
+  const detailedStations = (state.stationNodes ?? []).filter((s) => s.companyId === companyId);
+  if (detailedStations.length > 0) {
+    const ops = config.balance.stationOps;
+    for (const st of detailedStations) {
+      total += ops.newStationBaseCost * 0.55;
+      for (let lv = 2; lv <= st.level; lv++) {
+        const spec = config.balance.stationLevels.find((s) => s.level === lv);
+        if (spec) total += spec.upgradeCost * 0.75;
+      }
+    }
+  } else {
+    for (const st of Object.values(company.stations)) {
+      for (let lv = 2; lv <= st.level; lv++) {
+        const spec = config.balance.stationLevels.find((s) => s.level === lv);
+        if (spec) total += spec.upgradeCost * 0.75;
+      }
     }
   }
   for (const loan of company.loans) {

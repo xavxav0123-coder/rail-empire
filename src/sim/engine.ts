@@ -5,6 +5,7 @@ import type {
   CompanyId,
   CompanyState,
   ContinentId,
+  DetailedStation,
   DifficultyId,
   EraNumber,
   GameConfigBundle,
@@ -16,6 +17,7 @@ import type {
   SimVisualEvent,
   StaffRole,
   StartingRegionId,
+  StationType,
   TerrainBreakdown,
   TrainState,
 } from './types.ts';
@@ -56,6 +58,18 @@ import {
   getTotalStoredMaterials,
   splitDemandByCompetition,
 } from './economy.ts';
+import {
+  anchorWaypointsToEndpoints,
+  clampStationOffset,
+  computeStationAngleFromTracks,
+  createStationNode,
+  findPrimaryStationInCity,
+  findStationById,
+  findStationsInCity,
+  getStationNodes,
+  getStationPlatformsForLevel,
+  getStationWorldPos,
+} from './stations.ts';
 import { runRivalAiTurn } from './ai.ts';
 import { SAVE_VERSION } from './storage.ts';
 
@@ -76,6 +90,21 @@ export interface ActionResult {
   ok: boolean;
   reason?: string;
   id?: string;
+  note?: string;
+}
+
+export interface StationRelocateQuote {
+  ok: boolean;
+  reason?: string;
+  baseCost: number;
+  levelCost: number;
+  distanceUnits: number;
+  distanceCost: number;
+  trackCount: number;
+  reconnectCost: number;
+  totalCost: number;
+  clampedOffsetX: number;
+  clampedOffsetY: number;
 }
 
 const MAX_NOTIFICATIONS = 40;
@@ -287,6 +316,7 @@ export class RailEmpireEngine {
       tracks: [],
       routes: [],
       trains: [],
+      stationNodes: [],
       cities,
       market: {
         prices: marketPrices,
@@ -396,6 +426,8 @@ export class RailEmpireEngine {
         }
       }
     }
+
+    this.ensureStationsInitialized(state);
 
     this.notify(
       state,
@@ -818,6 +850,23 @@ export class RailEmpireEngine {
       segByPair.set(`${seg.companyId}|${seg.cityB}|${seg.cityA}`, seg);
     }
 
+    this.ensureStationsInitialized(state);
+
+    // Re-anchor tracks to exact station world coordinates so relocated stations stay connected after reload
+    for (const seg of state.tracks) {
+      const a = getCityById(this.config, seg.cityA);
+      const b = getCityById(this.config, seg.cityB);
+      if (a && b && seg.waypoints.length >= 2) {
+        const stA = this.getStationForTrackEndpoint(state, seg.companyId, seg.cityA, seg.cityB);
+        const stB = this.getStationForTrackEndpoint(state, seg.companyId, seg.cityB, seg.cityA);
+        const endA = stA ? getStationWorldPos(this.config, stA) : { x: a.x, y: a.y };
+        const endB = stB ? getStationWorldPos(this.config, stB) : { x: b.x, y: b.y };
+        seg.waypoints = anchorWaypointsToEndpoints(seg.waypoints, endA, endB);
+      }
+      segByPair.set(`${seg.companyId}|${seg.cityA}|${seg.cityB}`, seg);
+      segByPair.set(`${seg.companyId}|${seg.cityB}|${seg.cityA}`, seg);
+    }
+
     for (const tr of state.trains) {
       const seg = tr.routeId ? segByPair.get(`${tr.companyId}|${tr.currentCityId}|${tr.targetCityId}`) : undefined;
       if (seg && seg.waypoints.length >= 2) {
@@ -828,10 +877,19 @@ export class RailEmpireEngine {
         tr.y = pt.y;
         tr.angle = forward ? pt.angle : pt.angle + Math.PI;
       } else {
-        const curCity = getCityById(this.config, tr.currentCityId);
-        if (curCity) {
-          tr.x = curCity.x;
-          tr.y = curCity.y;
+        const route = tr.routeId ? state.routes.find((r) => r.id === tr.routeId) : undefined;
+        const stId = route?.stationIds?.[tr.stopIndex];
+        const st = findStationById(state, stId) ?? findPrimaryStationInCity(state, tr.companyId, tr.currentCityId);
+        if (st) {
+          const pos = getStationWorldPos(this.config, st);
+          tr.x = pos.x;
+          tr.y = pos.y;
+        } else {
+          const curCity = getCityById(this.config, tr.currentCityId);
+          if (curCity) {
+            tr.x = curCity.x;
+            tr.y = curCity.y;
+          }
         }
       }
     }
@@ -847,6 +905,332 @@ export class RailEmpireEngine {
         const reg = this.config.world.continents.find((c) => c.id === city.continent);
         if (reg?.lockedByDefault && !company.unlockedRegions.includes(reg.id)) {
           company.unlockedRegions.push(reg.id);
+        }
+      }
+    }
+  }
+
+  /**
+   * Ensures every company (player & rivals) owns at least one DetailedStation in every city
+   * its network serves and migrates existing routes to reference those station IDs cleanly.
+   */
+  ensureStationsInitialized(state: GameState): void {
+    const nodes = getStationNodes(state);
+    const companyIds: CompanyId[] = ['player', 'ironclad', 'atlas', 'emerald'];
+
+    for (const cid of companyIds) {
+      const company = state.companies[cid];
+      if (!company) continue;
+      const servedCities = new Set<string>(Object.keys(company.stations));
+      for (const seg of state.tracks) {
+        if (seg.companyId === cid) {
+          servedCities.add(seg.cityA);
+          servedCities.add(seg.cityB);
+        }
+      }
+      for (const rt of state.routes) {
+        if (rt.companyId === cid) {
+          for (const cityId of rt.cityIds) servedCities.add(cityId);
+        }
+      }
+
+      for (const cityId of servedCities) {
+        if (!getCityById(this.config, cityId)) continue;
+        const legacy = company.stations[cityId];
+        const existing = findStationsInCity(state, cityId, cid);
+        if (existing.length === 0) {
+          const level = Math.max(1, Math.min(5, legacy?.level ?? 1));
+          const created = createStationNode(state, this.config, cid, cityId, {
+            level,
+            stationType: 'through',
+            builtMonth: legacy?.builtMonth ?? state.monthIndex,
+          });
+          if (!legacy) {
+            company.stations[cityId] = { cityId, companyId: cid, level: created.level, builtMonth: created.builtMonth };
+          }
+        } else {
+          for (const st of existing) {
+            st.level = Math.max(1, Math.min(5, st.level || 1));
+            st.platforms = getStationPlatformsForLevel(this.config, st.level);
+            if (st.stationType !== 'through' && st.stationType !== 'terminus') {
+              st.stationType = 'through';
+            }
+            if (!Number.isFinite(st.offsetX) || !Number.isFinite(st.offsetY)) {
+              st.offsetX = 0;
+              st.offsetY = 0;
+            }
+            if (!Number.isFinite(st.angle)) {
+              st.angle = computeStationAngleFromTracks(this.config, state.tracks, cid, cityId, { x: st.offsetX, y: st.offsetY });
+            }
+          }
+          // If legacy station record was upgraded higher than existing node, carry level forward without downgrading
+          if (legacy && legacy.level > Math.max(...existing.map((s) => s.level))) {
+            existing[0].level = Math.max(1, Math.min(5, legacy.level));
+            existing[0].platforms = getStationPlatformsForLevel(this.config, existing[0].level);
+          }
+          this.syncCityStationSummary(state, cid, cityId);
+        }
+      }
+    }
+
+    // Remove any orphaned duplicate references safely & migrate every route's stationIds array
+    for (const rt of state.routes) {
+      if (!Array.isArray(rt.stationIds) || rt.stationIds.length !== rt.cityIds.length) {
+        rt.stationIds = rt.cityIds.map((cityId) => {
+          const primary = findPrimaryStationInCity(state, rt.companyId, cityId);
+          if (primary) return primary.id;
+          const created = createStationNode(state, this.config, rt.companyId, cityId, { level: 1, stationType: 'through' });
+          this.syncCityStationSummary(state, rt.companyId, cityId);
+          return created.id;
+        });
+      } else {
+        for (let i = 0; i < rt.cityIds.length; i++) {
+          const cityId = rt.cityIds[i];
+          const cur = findStationById(state, rt.stationIds[i]);
+          if (!cur || cur.companyId !== rt.companyId || cur.cityId !== cityId) {
+            const primary =
+              findPrimaryStationInCity(state, rt.companyId, cityId) ??
+              createStationNode(state, this.config, rt.companyId, cityId, { level: 1, stationType: 'through' });
+            rt.stationIds[i] = primary.id;
+            this.syncCityStationSummary(state, rt.companyId, cityId);
+          }
+        }
+      }
+    }
+
+    // Update angle for stations whose angle is still 0 when tracks exist
+    for (const st of nodes) {
+      if (Math.abs(st.angle) < 1e-4) {
+        const computed = computeStationAngleFromTracks(this.config, state.tracks, st.companyId, st.cityId, {
+          x: st.offsetX,
+          y: st.offsetY,
+        });
+        if (Math.abs(computed) > 1e-4) st.angle = computed;
+      }
+    }
+  }
+
+  private syncCityStationSummary(state: GameState, companyId: CompanyId, cityId: string): void {
+    const company = state.companies[companyId];
+    if (!company) return;
+    const list = findStationsInCity(state, cityId, companyId);
+    if (list.length === 0) return;
+    const maxLevel = Math.max(...list.map((s) => s.level));
+    const minBuilt = Math.min(...list.map((s) => s.builtMonth));
+    company.stations[cityId] = { cityId, companyId, level: maxLevel, builtMonth: minBuilt };
+  }
+
+  getStationForTrackEndpoint(
+    state: GameState,
+    companyId: CompanyId,
+    cityId: string,
+    otherCityId: string
+  ): DetailedStation | undefined {
+    // Prefer a station used by a route actually running between cityId and otherCityId
+    for (const rt of state.routes) {
+      if (rt.companyId !== companyId || !rt.stationIds || rt.stationIds.length !== rt.cityIds.length) continue;
+      for (let i = 0; i < rt.cityIds.length; i++) {
+        const nextIdx = (i + 1) % rt.cityIds.length;
+        const canWrap = rt.loop && i === rt.cityIds.length - 1;
+        if (i === rt.cityIds.length - 1 && !canWrap) continue;
+        const a = rt.cityIds[i];
+        const b = rt.cityIds[nextIdx];
+        if (a === cityId && b === otherCityId) {
+          const st = findStationById(state, rt.stationIds[i]);
+          if (st) return st;
+        }
+        if (b === cityId && a === otherCityId) {
+          const st = findStationById(state, rt.stationIds[nextIdx]);
+          if (st) return st;
+        }
+      }
+    }
+    return findPrimaryStationInCity(state, companyId, cityId);
+  }
+
+  getStationsInCity(state: GameState, cityId: string, companyId?: CompanyId): DetailedStation[] {
+    return findStationsInCity(state, cityId, companyId);
+  }
+
+  getStationById(state: GameState, stationId: string | null | undefined): DetailedStation | undefined {
+    return findStationById(state, stationId);
+  }
+
+  getPrimaryStationInCity(state: GameState, companyId: CompanyId, cityId: string): DetailedStation | undefined {
+    return findPrimaryStationInCity(state, companyId, cityId);
+  }
+
+  getRoutesAtStation(state: GameState, stationId: string): Array<{ route: RouteState; stopIndices: number[] }> {
+    const st = findStationById(state, stationId);
+    if (!st) return [];
+    const out: Array<{ route: RouteState; stopIndices: number[] }> = [];
+    for (const rt of state.routes) {
+      if (rt.companyId !== st.companyId) continue;
+      const indices: number[] = [];
+      for (let i = 0; i < rt.cityIds.length; i++) {
+        const mappedId = rt.stationIds?.[i];
+        if (mappedId === stationId) indices.push(i);
+      }
+      if (indices.length > 0) out.push({ route: rt, stopIndices: indices });
+    }
+    return out;
+  }
+
+  getNewStationCost(state: GameState, companyId: CompanyId, cityId: string, stationType: StationType = 'through'): number {
+    const ops = this.config.balance.stationOps;
+    const diff = getDifficultyConfig(this.config, state.difficulty);
+    const existingCount = findStationsInCity(state, cityId, companyId).length;
+    const base = ops.newStationBaseCost + existingCount * ops.newStationPerExistingCost;
+    const typeMult = stationType === 'terminus' ? ops.terminusCostMult : 1.0;
+    return Math.round(base * typeMult * diff.buildCostMult);
+  }
+
+  getStationTypeChangeCost(
+    state: GameState,
+    companyId: CompanyId,
+    stationId: string,
+    targetType: StationType
+  ): number {
+    const st = findStationById(state, stationId);
+    if (!st || st.companyId !== companyId || st.stationType === targetType) return 0;
+    const ops = this.config.balance.stationOps;
+    const diff = getDifficultyConfig(this.config, state.difficulty);
+    return Math.round((ops.typeChangeCostBase + st.level * ops.typeChangeCostPerLevel) * diff.buildCostMult);
+  }
+
+  getStationRelocateQuote(
+    state: GameState,
+    companyId: CompanyId,
+    stationId: string,
+    newOffsetX: number,
+    newOffsetY: number
+  ): StationRelocateQuote {
+    const st = findStationById(state, stationId);
+    if (!st || st.companyId !== companyId) {
+      return {
+        ok: false,
+        reason: 'Station not found',
+        baseCost: 0,
+        levelCost: 0,
+        distanceUnits: 0,
+        distanceCost: 0,
+        trackCount: 0,
+        reconnectCost: 0,
+        totalCost: 0,
+        clampedOffsetX: 0,
+        clampedOffsetY: 0,
+      };
+    }
+    const ops = this.config.balance.stationOps;
+    const diff = getDifficultyConfig(this.config, state.difficulty);
+    const clamped = clampStationOffset(newOffsetX, newOffsetY, ops.maxOffsetRadius);
+    const distanceUnits = Math.hypot(clamped.x - st.offsetX, clamped.y - st.offsetY);
+    if (distanceUnits < 1.5) {
+      return {
+        ok: false,
+        reason: 'Pick a new location at least a short distance away',
+        baseCost: 0,
+        levelCost: 0,
+        distanceUnits: 0,
+        distanceCost: 0,
+        trackCount: 0,
+        reconnectCost: 0,
+        totalCost: 0,
+        clampedOffsetX: clamped.x,
+        clampedOffsetY: clamped.y,
+      };
+    }
+    // Count only tracks actually anchored to this specific station that must be realigned
+    const trackCount = state.tracks.filter((t) => {
+      if (t.companyId !== companyId) return false;
+      if (t.cityA !== st.cityId && t.cityB !== st.cityId) return false;
+      const otherId = t.cityA === st.cityId ? t.cityB : t.cityA;
+      return this.getStationForTrackEndpoint(state, companyId, st.cityId, otherId)?.id === st.id;
+    }).length;
+    const baseCost = Math.round(ops.relocateBaseCost * diff.buildCostMult);
+    const levelCost = Math.round(st.level * ops.relocateCostPerLevel * diff.buildCostMult);
+    const distanceCost = Math.round(distanceUnits * ops.relocateCostPerUnit * diff.buildCostMult);
+    const reconnectCost = Math.round(trackCount * ops.relocateCostPerTrack * diff.buildCostMult);
+    const totalCost = baseCost + levelCost + distanceCost + reconnectCost;
+    return {
+      ok: true,
+      baseCost,
+      levelCost,
+      distanceUnits: Math.round(distanceUnits * 10) / 10,
+      distanceCost,
+      trackCount,
+      reconnectCost,
+      totalCost,
+      clampedOffsetX: clamped.x,
+      clampedOffsetY: clamped.y,
+    };
+  }
+
+  private getCompanyStationDemandMult(state: GameState, companyId: CompanyId, cityId: string): number {
+    const stations = findStationsInCity(state, cityId, companyId);
+    if (stations.length === 0) return 1.0;
+    let bestBonus = 0;
+    for (const st of stations) {
+      const spec = this.config.balance.stationLevels.find((s) => s.level === st.level);
+      bestBonus = Math.max(bestBonus, spec?.demandBonus ?? 0);
+    }
+    const extraStationBonus = Math.min(0.6, (stations.length - 1) * 0.16);
+    return 1 + Math.min(1.5, bestBonus + extraStationBonus);
+  }
+
+  private rebuildCompanyCityTrackGeometry(state: GameState, companyId: CompanyId, cityId: string): void {
+    const offsetMap: Record<CompanyId, number> = {
+      player: 0,
+      ironclad: -9,
+      atlas: 9,
+      emerald: 17,
+    };
+    const affected = state.tracks.filter(
+      (t) => t.companyId === companyId && (t.cityA === cityId || t.cityB === cityId)
+    );
+    const touchedIds = new Set<string>();
+    for (const seg of affected) {
+      const a = getCityById(this.config, seg.cityA);
+      const b = getCityById(this.config, seg.cityB);
+      if (!a || !b) continue;
+      const basePts = buildSegmentWaypoints(a, b, offsetMap[companyId] ?? 0, this.config.world);
+      const stA = this.getStationForTrackEndpoint(state, companyId, seg.cityA, seg.cityB);
+      const stB = this.getStationForTrackEndpoint(state, companyId, seg.cityB, seg.cityA);
+      const endA = stA ? getStationWorldPos(this.config, stA) : { x: a.x, y: a.y };
+      const endB = stB ? getStationWorldPos(this.config, stB) : { x: b.x, y: b.y };
+      seg.waypoints = anchorWaypointsToEndpoints(basePts, endA, endB);
+      touchedIds.add(seg.id);
+    }
+
+    // Smoothly re-project any train on affected tracks or parked at this city's stations (never stranded!)
+    for (const tr of state.trains) {
+      if (tr.companyId !== companyId) continue;
+      if (tr.routeId) {
+        const seg = state.tracks.find(
+          (t) =>
+            touchedIds.has(t.id) &&
+            ((t.cityA === tr.currentCityId && t.cityB === tr.targetCityId) ||
+              (t.cityA === tr.targetCityId && t.cityB === tr.currentCityId))
+        );
+        if (seg && seg.waypoints.length >= 2) {
+          const forward = seg.cityA === tr.currentCityId;
+          const wT = forward ? tr.segmentProgress : 1 - tr.segmentProgress;
+          const pt = pointAlongWaypoints(seg.waypoints, wT);
+          tr.x = pt.x;
+          tr.y = pt.y;
+          tr.angle = forward ? pt.angle : pt.angle + Math.PI;
+          continue;
+        }
+      }
+      if (tr.currentCityId === cityId) {
+        const route = tr.routeId ? state.routes.find((r) => r.id === tr.routeId) : undefined;
+        const st =
+          findStationById(state, route?.stationIds?.[tr.stopIndex]) ??
+          findPrimaryStationInCity(state, companyId, cityId);
+        if (st) {
+          const pos = getStationWorldPos(this.config, st);
+          tr.x = pos.x;
+          tr.y = pos.y;
         }
       }
     }
@@ -1190,7 +1574,24 @@ export class RailEmpireEngine {
       if (!company.stations[cid]) {
         company.stations[cid] = { cityId: cid, companyId, level: 1, builtMonth: state.monthIndex };
       }
+      if (findStationsInCity(state, cid, companyId).length === 0) {
+        createStationNode(state, this.config, companyId, cid, {
+          level: company.stations[cid].level,
+          stationType: 'through',
+          builtMonth: state.monthIndex,
+        });
+      }
+      const stList = findStationsInCity(state, cid, companyId);
+      for (const st of stList) {
+        st.angle = computeStationAngleFromTracks(this.config, state.tracks, companyId, cid, {
+          x: st.offsetX,
+          y: st.offsetY,
+        });
+      }
+      this.syncCityStationSummary(state, companyId, cid);
     }
+    this.rebuildCompanyCityTrackGeometry(state, companyId, cityAId);
+    this.rebuildCompanyCityTrackGeometry(state, companyId, cityBId);
 
     this.seedWaitingPassengers(state, cityAId, cityBId, 110);
     this.seedWaitingPassengers(state, cityBId, cityAId, 100);
@@ -1304,22 +1705,387 @@ export class RailEmpireEngine {
     return { ok: true };
   }
 
-  upgradeStation(state: GameState, companyId: CompanyId, cityId: string): ActionResult {
+  buildStation(
+    state: GameState,
+    companyId: CompanyId,
+    cityId: string,
+    opts: { name?: string; stationType?: StationType; offsetX?: number; offsetY?: number } = {}
+  ): ActionResult {
+    const city = getCityById(this.config, cityId);
+    if (!city) return { ok: false, reason: 'City not found' };
+    if (!this.isRegionUnlocked(state, companyId, city.continent)) {
+      return { ok: false, reason: 'Unlock this region first' };
+    }
+    const existing = findStationsInCity(state, cityId, companyId);
+    const maxStations = this.config.balance.stationOps.maxStationsPerCityPerCompany;
+    if (existing.length >= maxStations) {
+      return { ok: false, reason: `Maximum ${maxStations} stations per company in ${city.name}` };
+    }
+    const stationType: StationType = opts.stationType === 'terminus' ? 'terminus' : 'through';
+    const cost = this.getNewStationCost(state, companyId, cityId, stationType);
     const company = state.companies[companyId];
-    const st = company.stations[cityId];
-    if (!st) return { ok: false, reason: 'No station in this city yet' };
+    if (company.cash < cost) return { ok: false, reason: `Need $${cost.toLocaleString()}` };
+
+    company.cash -= cost;
+    const node = createStationNode(state, this.config, companyId, cityId, {
+      name: opts.name,
+      stationType,
+      level: 1,
+      offsetX: opts.offsetX,
+      offsetY: opts.offsetY,
+      builtMonth: state.monthIndex,
+    });
+    this.syncCityStationSummary(state, companyId, cityId);
+    const pos = getStationWorldPos(this.config, node);
+    if (companyId === 'player') {
+      const typeLabel = stationType === 'terminus' ? 'Terminus' : 'Through';
+      this.notify(
+        state,
+        `Opened ${node.name} (${typeLabel}, ${node.platforms} platforms) in ${city.name} for $${cost.toLocaleString()}.`,
+        'good'
+      );
+      this.emit(state, {
+        type: 'build_station',
+        x: pos.x,
+        y: pos.y,
+        label: `New: ${node.name}`,
+        companyId,
+        soundCue: 'build',
+      });
+    }
+    return { ok: true, id: node.id };
+  }
+
+  upgradeDetailedStation(state: GameState, companyId: CompanyId, stationId: string): ActionResult {
+    this.ensureStationsInitialized(state);
+    const company = state.companies[companyId];
+    const st = findStationById(state, stationId);
+    if (!st || st.companyId !== companyId) return { ok: false, reason: 'Station not found' };
     if (st.level >= 5) return { ok: false, reason: 'Already max level (5)' };
     const nextSpec = this.config.balance.stationLevels.find((s) => s.level === st.level + 1);
     if (!nextSpec) return { ok: false, reason: 'Unavailable upgrade' };
     if (company.cash < nextSpec.upgradeCost) return { ok: false, reason: `Need $${nextSpec.upgradeCost.toLocaleString()}` };
     company.cash -= nextSpec.upgradeCost;
     st.level += 1;
-    const city = getCityById(this.config, cityId);
+    st.platforms = nextSpec.platforms;
+    this.syncCityStationSummary(state, companyId, st.cityId);
+    const pos = getStationWorldPos(this.config, st);
     if (companyId === 'player') {
-      this.notify(state, `${city?.name ?? cityId} upgraded to ${nextSpec.name} (Lv.${st.level}).`, 'good');
-      this.emit(state, { type: 'build_station', x: city?.x, y: city?.y, label: `Lv.${st.level} ${nextSpec.name}`, companyId, soundCue: 'upgrade' });
+      this.notify(
+        state,
+        `${st.name} upgraded to ${nextSpec.name} (Lv.${st.level}, ${st.platforms} platforms).`,
+        'good'
+      );
+      this.emit(state, {
+        type: 'build_station',
+        x: pos.x,
+        y: pos.y,
+        label: `Lv.${st.level} · ${st.platforms}P`,
+        companyId,
+        soundCue: 'upgrade',
+      });
     }
-    return { ok: true };
+    return { ok: true, id: st.id };
+  }
+
+  upgradeStation(state: GameState, companyId: CompanyId, cityId: string): ActionResult {
+    this.ensureStationsInitialized(state);
+    const primary = findPrimaryStationInCity(state, companyId, cityId);
+    if (!primary) return { ok: false, reason: 'No station in this city yet' };
+    return this.upgradeDetailedStation(state, companyId, primary.id);
+  }
+
+  changeStationType(
+    state: GameState,
+    companyId: CompanyId,
+    stationId: string,
+    targetType: StationType
+  ): ActionResult {
+    this.ensureStationsInitialized(state);
+    const st = findStationById(state, stationId);
+    if (!st || st.companyId !== companyId) return { ok: false, reason: 'Station not found' };
+    if (st.stationType === targetType) return { ok: false, reason: `Station is already a ${targetType}` };
+    const cost = this.getStationTypeChangeCost(state, companyId, stationId, targetType);
+    const company = state.companies[companyId];
+    if (company.cash < cost) return { ok: false, reason: `Need $${cost.toLocaleString()}` };
+    company.cash -= cost;
+    st.stationType = targetType;
+    const pos = getStationWorldPos(this.config, st);
+    if (companyId === 'player') {
+      const lbl = targetType === 'terminus' ? 'Terminus (trains reverse)' : 'Through (trains continue)';
+      this.notify(state, `Converted ${st.name} to ${lbl} for $${cost.toLocaleString()}.`, 'good');
+      this.emit(state, {
+        type: 'build_station',
+        x: pos.x,
+        y: pos.y,
+        label: targetType === 'terminus' ? 'Terminus' : 'Through',
+        companyId,
+        soundCue: 'upgrade',
+      });
+    }
+    return { ok: true, id: st.id };
+  }
+
+  relocateStation(
+    state: GameState,
+    companyId: CompanyId,
+    stationId: string,
+    newOffsetX: number,
+    newOffsetY: number
+  ): ActionResult {
+    this.ensureStationsInitialized(state);
+    const quote = this.getStationRelocateQuote(state, companyId, stationId, newOffsetX, newOffsetY);
+    if (!quote.ok) return { ok: false, reason: quote.reason ?? 'Cannot relocate station' };
+    const st = findStationById(state, stationId)!;
+    const company = state.companies[companyId];
+    if (company.cash < quote.totalCost) return { ok: false, reason: `Need $${quote.totalCost.toLocaleString()}` };
+
+    company.cash -= quote.totalCost;
+    st.offsetX = quote.clampedOffsetX;
+    st.offsetY = quote.clampedOffsetY;
+    st.angle = computeStationAngleFromTracks(this.config, state.tracks, companyId, st.cityId, {
+      x: st.offsetX,
+      y: st.offsetY,
+    });
+    st.relocatedCount = (st.relocatedCount ?? 0) + 1;
+    this.rebuildCompanyCityTrackGeometry(state, companyId, st.cityId);
+
+    const pos = getStationWorldPos(this.config, st);
+    if (companyId === 'player') {
+      this.notify(
+        state,
+        `Relocated ${st.name} (Lv.${st.level}, ${quote.trackCount} track${quote.trackCount === 1 ? '' : 's'} reconnected) for $${quote.totalCost.toLocaleString()}.`,
+        'good'
+      );
+      this.emit(state, {
+        type: 'build_station',
+        x: pos.x,
+        y: pos.y,
+        label: `Relocated ${st.name}`,
+        companyId,
+        soundCue: 'upgrade',
+      });
+    }
+    return { ok: true, id: st.id };
+  }
+
+  moveRouteToStation(
+    state: GameState,
+    companyId: CompanyId,
+    routeId: string,
+    stopIndex: number,
+    targetStationId: string
+  ): ActionResult {
+    this.ensureStationsInitialized(state);
+    const route = state.routes.find((r) => r.id === routeId && r.companyId === companyId);
+    if (!route) return { ok: false, reason: 'Route not found' };
+    if (stopIndex < 0 || stopIndex >= route.cityIds.length) return { ok: false, reason: 'Invalid route stop' };
+    const target = findStationById(state, targetStationId);
+    if (!target || target.companyId !== companyId) return { ok: false, reason: 'Target station not found' };
+    if (target.cityId !== route.cityIds[stopIndex]) {
+      return { ok: false, reason: 'Destination station must be in the same city' };
+    }
+    if (!route.stationIds) route.stationIds = [];
+    route.stationIds[stopIndex] = target.id;
+    this.rebuildCompanyCityTrackGeometry(state, companyId, target.cityId);
+
+    // Move parked trains waiting at this stop to the new station seamlessly
+    const pos = getStationWorldPos(this.config, target);
+    for (const tr of state.trains) {
+      if (tr.routeId === route.id && tr.stopIndex === stopIndex && tr.segmentProgress < 0.02) {
+        tr.x = pos.x;
+        tr.y = pos.y;
+      }
+    }
+    if (companyId === 'player') {
+      this.notify(state, `Moved ${route.name} to ${target.name}.`, 'info');
+    }
+    return { ok: true, id: target.id };
+  }
+
+  addRouteToStation(
+    state: GameState,
+    companyId: CompanyId,
+    stationId: string,
+    routeId: string,
+    insertMode: 'auto' | 'prepend' | 'append' = 'auto'
+  ): ActionResult {
+    this.ensureStationsInitialized(state);
+    const st = findStationById(state, stationId);
+    if (!st || st.companyId !== companyId) return { ok: false, reason: 'Station not found' };
+    const route = state.routes.find((r) => r.id === routeId && r.companyId === companyId);
+    if (!route) return { ok: false, reason: 'Route not found' };
+    if (!Array.isArray(route.stationIds)) {
+      route.stationIds = route.cityIds.map((cid) => findPrimaryStationInCity(state, companyId, cid)?.id ?? '');
+    }
+
+    // If route already stops in this city, seamlessly move it to this station!
+    const existingStopIdx = route.cityIds.indexOf(st.cityId);
+    if (existingStopIdx >= 0) {
+      if (route.stationIds[existingStopIdx] === st.id) {
+        return { ok: false, reason: `${route.name} already stops at ${st.name}` };
+      }
+      return this.moveRouteToStation(state, companyId, route.id, existingStopIdx, st.id);
+    }
+
+    const firstCity = route.cityIds[0];
+    const lastCity = route.cityIds[route.cityIds.length - 1];
+    const canAppend = Boolean(getTrackBetween(state, companyId, lastCity, st.cityId));
+    const canPrepend = Boolean(getTrackBetween(state, companyId, st.cityId, firstCity));
+
+    let chosen: 'append' | 'prepend' | null = null;
+    if (insertMode === 'append' && canAppend) chosen = 'append';
+    else if (insertMode === 'prepend' && canPrepend) chosen = 'prepend';
+    else if (insertMode === 'auto') {
+      if (canAppend) chosen = 'append';
+      else if (canPrepend) chosen = 'prepend';
+    }
+    if (!chosen) {
+      const cityName = getCityById(this.config, st.cityId)?.name ?? st.cityId;
+      return { ok: false, reason: `Build a track connecting ${cityName} to an end of ${route.name} first` };
+    }
+
+    const candidateCities =
+      chosen === 'append' ? [...route.cityIds, st.cityId] : [st.cityId, ...route.cityIds];
+    const candidateLoop = route.loop && chosen === 'append'
+      ? Boolean(getTrackBetween(state, companyId, st.cityId, candidateCities[0]))
+      : route.loop && chosen === 'prepend'
+      ? Boolean(getTrackBetween(state, companyId, candidateCities[candidateCities.length - 1], st.cityId))
+      : route.loop;
+
+    // Validate compatibility for every assigned train so none become stranded!
+    const assignedTrains = state.trains.filter((t) => t.routeId === route.id && t.companyId === companyId);
+    for (const tr of assignedTrains) {
+      const compat = this.checkTrainRouteCompatibility(state, companyId, tr.modelId, candidateCities, candidateLoop);
+      if (!compat.ok) {
+        return { ok: false, reason: `${tr.name}: ${compat.reason ?? 'incompatible with new track leg'}` };
+      }
+    }
+
+    if (chosen === 'append') {
+      route.cityIds.push(st.cityId);
+      route.stationIds.push(st.id);
+    } else {
+      route.cityIds.unshift(st.cityId);
+      route.stationIds.unshift(st.id);
+      for (const tr of assignedTrains) tr.stopIndex += 1;
+    }
+    route.loop = candidateLoop;
+    this.rebuildCompanyCityTrackGeometry(state, companyId, st.cityId);
+    if (companyId === 'player') {
+      this.notify(state, `Added ${route.name} to ${st.name}.`, 'good');
+    }
+    return { ok: true, id: route.id, note: chosen };
+  }
+
+  removeRouteFromStation(
+    state: GameState,
+    companyId: CompanyId,
+    stationId: string,
+    routeId: string
+  ): ActionResult {
+    this.ensureStationsInitialized(state);
+    const st = findStationById(state, stationId);
+    if (!st || st.companyId !== companyId) return { ok: false, reason: 'Station not found' };
+    const routeIdx = state.routes.findIndex((r) => r.id === routeId && r.companyId === companyId);
+    if (routeIdx === -1) return { ok: false, reason: 'Route not found' };
+    const route = state.routes[routeIdx];
+    const stopIdx = (route.stationIds ?? []).indexOf(stationId);
+    if (stopIdx === -1) return { ok: false, reason: 'Route does not stop at this station' };
+
+    const assignedTrains = state.trains.filter((t) => t.routeId === route.id && t.companyId === companyId);
+    const siblingStations = findStationsInCity(state, st.cityId, companyId).filter((s) => s.id !== st.id);
+
+    // Case 1: If route has >= 3 stops and removing this stop keeps remaining stops track-connected, drop the stop cleanly
+    if (route.cityIds.length >= 3) {
+      const nextCities = route.cityIds.filter((_, i) => i !== stopIdx);
+      const nextStations = (route.stationIds ?? []).filter((_, i) => i !== stopIdx);
+      let connectedOk = true;
+      for (let i = 0; i < nextCities.length - 1; i++) {
+        if (!getTrackBetween(state, companyId, nextCities[i], nextCities[i + 1])) {
+          connectedOk = false;
+          break;
+        }
+      }
+      if (connectedOk) {
+        const nextLoop =
+          route.loop &&
+          nextCities.length >= 3 &&
+          Boolean(getTrackBetween(state, companyId, nextCities[nextCities.length - 1], nextCities[0]));
+        route.cityIds = nextCities;
+        route.stationIds = nextStations;
+        route.loop = nextLoop;
+
+        // Re-anchor any train affected by the removed stop so none are deleted or stranded
+        for (const tr of assignedTrains) {
+          if (tr.stopIndex === stopIdx || tr.currentCityId === st.cityId || tr.targetCityId === st.cityId) {
+            const safeIdx = Math.min(Math.max(0, stopIdx === 0 ? 0 : stopIdx - 1), nextCities.length - 1);
+            tr.stopIndex = safeIdx;
+            tr.direction = safeIdx >= nextCities.length - 1 ? -1 : 1;
+            const nextStep = getNextStopIndex(nextCities.length, tr.stopIndex, tr.direction, route.loop);
+            tr.currentCityId = nextCities[safeIdx];
+            tr.targetCityId = nextCities[nextStep.nextIndex] ?? nextCities[safeIdx];
+            tr.segmentProgress = 0;
+            tr.speedKmh = 0;
+            tr.motionPhase = 'stopped';
+            tr.dwellTimer = 0.6;
+            const anchorSt = findStationById(state, nextStations[safeIdx]);
+            if (anchorSt) {
+              const p = getStationWorldPos(this.config, anchorSt);
+              tr.x = p.x;
+              tr.y = p.y;
+            }
+          } else if (tr.stopIndex > stopIdx) {
+            tr.stopIndex -= 1;
+          }
+          // Safely disembark/reassign onboard passengers whose destination was removed
+          tr.passengers = tr.passengers.filter((g) => nextCities.includes(g.destinationId));
+          tr.passengerCount = tr.passengers.reduce((s, g) => s + g.count, 0);
+        }
+        this.rebuildCompanyCityTrackGeometry(state, companyId, st.cityId);
+        const note = `Removed stop at ${st.name} from ${route.name} (${assignedTrains.length} train${assignedTrains.length === 1 ? '' : 's'} kept running).`;
+        if (companyId === 'player') this.notify(state, note, 'info');
+        return { ok: true, id: route.id, note };
+      }
+    }
+
+    // Case 2: Route cannot shrink (only 2 stops or disconnecting middle stop). If another station exists in the city, reroute there!
+    if (siblingStations.length > 0) {
+      const target = siblingStations[0];
+      const moveRes = this.moveRouteToStation(state, companyId, route.id, stopIdx, target.id);
+      if (moveRes.ok) {
+        return {
+          ok: true,
+          id: target.id,
+          note: `Moved ${route.name} to ${target.name} to keep trains running.`,
+        };
+      }
+    }
+
+    // Case 3: No sibling station & cannot shrink -> park all trains safely in depot storage and remove the route (NEVER delete trains!)
+    const pos = getStationWorldPos(this.config, st);
+    for (const tr of assignedTrains) {
+      tr.routeId = null;
+      tr.speedKmh = 0;
+      tr.targetSpeedKmh = 0;
+      tr.motionPhase = 'depot';
+      tr.segmentProgress = 0;
+      tr.passengers = [];
+      tr.passengerCount = 0;
+      tr.distanceRemainingKm = 0;
+      tr.etaGameMinutes = 0;
+      tr.currentCityId = st.cityId;
+      tr.targetCityId = st.cityId;
+      tr.x = pos.x;
+      tr.y = pos.y;
+    }
+    state.routes.splice(routeIdx, 1);
+    const note =
+      assignedTrains.length > 0
+        ? `Removed ${route.name}; ${assignedTrains.length} train${assignedTrains.length === 1 ? '' : 's'} parked safely in storage at ${st.name}.`
+        : `Removed ${route.name} from ${st.name}.`;
+    if (companyId === 'player') this.notify(state, note, 'warn');
+    return { ok: true, note };
   }
 
   buyTrain(state: GameState, companyId: CompanyId, modelId: string, homeCityId: string): ActionResult {
@@ -1425,7 +2191,8 @@ export class RailEmpireEngine {
     cityIds: string[],
     name: string,
     fareMultiplier = 1.0,
-    loop = false
+    loop = false,
+    stationIds?: string[]
   ): ActionResult {
     if (cityIds.length < 2) return { ok: false, reason: 'Route needs at least 2 cities' };
     for (let i = 0; i < cityIds.length - 1; i++) {
@@ -1437,12 +2204,27 @@ export class RailEmpireEngine {
       return { ok: false, reason: 'Loop requires track returning to start city' };
     }
 
+    this.ensureStationsInitialized(state);
+    const resolvedStationIds = cityIds.map((cid, idx) => {
+      const requested = stationIds?.[idx];
+      if (requested) {
+        const st = findStationById(state, requested);
+        if (st && st.companyId === companyId && st.cityId === cid) return st.id;
+      }
+      const primary =
+        findPrimaryStationInCity(state, companyId, cid) ??
+        createStationNode(state, this.config, companyId, cid, { level: 1, stationType: 'through' });
+      this.syncCityStationSummary(state, companyId, cid);
+      return primary.id;
+    });
+
     const id = `rt_${state.nextEntityId++}`;
     state.routes.push({
       id,
       companyId,
       name: name.trim() || `Line ${state.routes.filter((r) => r.companyId === companyId).length + 1}`,
       cityIds: [...cityIds],
+      stationIds: resolvedStationIds,
       loop,
       fareMultiplier: Math.max(0.5, Math.min(2.0, fareMultiplier)),
       active: true,
@@ -1780,6 +2562,7 @@ export class RailEmpireEngine {
         tr.dwellTimer -= dtGameMinutes;
         if (tr.dwellTimer <= 0) {
           tr.dwellTimer = 0;
+          tr.reversingAtStationId = null;
           const dwellFrom = route.cityIds[tr.stopIndex];
           const dwellNext = getNextStopIndex(
             route.cityIds.length,
@@ -1922,10 +2705,19 @@ export class RailEmpireEngine {
         tr.stopIndex = nextIndex;
         tr.direction = nextDirection;
         const arrivedCityId = toCityId;
-        const arrivedCity = getCityById(this.config, arrivedCityId);
-        if (arrivedCity) {
-          tr.x = arrivedCity.x;
-          tr.y = arrivedCity.y;
+        const arrivedSt =
+          findStationById(state, route.stationIds?.[nextIndex]) ??
+          findPrimaryStationInCity(state, tr.companyId, arrivedCityId);
+        if (arrivedSt) {
+          const stPos = getStationWorldPos(this.config, arrivedSt);
+          tr.x = stPos.x;
+          tr.y = stPos.y;
+        } else {
+          const arrivedCity = getCityById(this.config, arrivedCityId);
+          if (arrivedCity) {
+            tr.x = arrivedCity.x;
+            tr.y = arrivedCity.y;
+          }
         }
         tr.currentCityId = arrivedCityId;
         const upcoming = getNextStopIndex(route.cityIds.length, tr.stopIndex, tr.direction, route.loop);
@@ -1933,8 +2725,12 @@ export class RailEmpireEngine {
         const nextSeg = getTrackBetween(state, tr.companyId, arrivedCityId, tr.targetCityId);
         tr.lineSpeedLimitKmh = nextSeg?.speedLimitKmh ?? seg.speedLimitKmh;
         this.disembarkAtStation(state, tr, route, seg, arrivedCityId);
-        const stLevel = company.stations[arrivedCityId]?.level ?? 1;
-        tr.dwellTimer = Math.max(1.2, baseStopMin - (stLevel - 1) * 0.2 - techFx.boardingSpeedBonus * 0.4);
+        const stLevel = arrivedSt?.level ?? company.stations[arrivedCityId]?.level ?? 1;
+        const baseDwell = Math.max(1.2, baseStopMin - (stLevel - 1) * 0.2 - techFx.boardingSpeedBonus * 0.4);
+        const isTerminusStop = arrivedSt?.stationType === 'terminus';
+        const reverseExtra = isTerminusStop ? this.config.balance.stationOps.terminusReverseExtraMinutes : 0;
+        tr.dwellTimer = baseDwell + reverseExtra;
+        tr.reversingAtStationId = isTerminusStop && arrivedSt ? arrivedSt.id : null;
 
         const fuelPerUnit =
           (seg.distanceKm / 100) *
@@ -2152,7 +2948,9 @@ export class RailEmpireEngine {
 
       let stationRent = 0;
       let stationUpkeep = 0;
-      for (const st of Object.values(c.stations)) {
+      const detailedList = (state.stationNodes ?? []).filter((s) => s.companyId === cid);
+      const stationIter = detailedList.length > 0 ? detailedList : Object.values(c.stations);
+      for (const st of stationIter) {
         const spec = this.config.balance.stationLevels.find((s) => s.level === st.level);
         if (spec) {
           stationRent += spec.monthlyRent * (1 + techFx.stationRentBonus);
@@ -2367,11 +3165,25 @@ export class RailEmpireEngine {
     for (const [key, services] of pairCompanies) {
       const [originId, destId] = key.split('__');
       const baseDemand = computeBaseDemand(state, originId, destId, this.config);
-      const shares = splitDemandByCompetition(baseDemand, services, this.config.balance.demand.priceElasticity);
+      let maxDemandMult = 1.0;
+      let maxCap = 580;
+      for (const svc of services) {
+        const dm = this.getCompanyStationDemandMult(state, svc.companyId, originId);
+        if (dm > maxDemandMult) maxDemandMult = dm;
+        const mySt = findStationsInCity(state, originId, svc.companyId);
+        if (mySt.length > 0) {
+          const capSum = mySt.reduce((acc, st) => {
+            const spec = this.config.balance.stationLevels.find((s) => s.level === st.level);
+            return acc + (spec?.capacity ?? 180);
+          }, 0);
+          maxCap = Math.max(maxCap, Math.min(2600, Math.round(capSum * 0.9)));
+        }
+      }
+      const shares = splitDemandByCompetition(baseDemand * maxDemandMult, services, this.config.balance.demand.priceElasticity);
       const totalForPair = Object.values(shares).reduce((s, v) => s + v, 0);
       const cityState = state.cities[originId];
       if (!cityState) continue;
-      const cap = 580;
+      const cap = maxCap;
       const existing = cityState.waiting.find((w) => w.destinationId === destId);
       const added = Math.max(12, Math.round(totalForPair));
       if (existing) {

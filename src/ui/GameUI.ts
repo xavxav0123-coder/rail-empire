@@ -2,6 +2,7 @@ import type {
   CompanyId,
   CompanyState,
   ContinentId,
+  DetailedStation,
   DifficultyId,
   EraNumber,
   GameConfigBundle,
@@ -14,6 +15,7 @@ import type {
   SaveSlotMeta,
   SpeedMultiplier,
   StaffRole,
+  StationType,
   TrainMotionPhase,
 } from '../sim/types.ts';
 import type { RailEmpireEngine, NewGameOptions } from '../sim/engine.ts';
@@ -30,6 +32,7 @@ import {
   getTrainConfig,
 } from '../sim/config.ts';
 import { getCompanyConnectedCities, getCompanyConnectedContinents, getTrackBetween } from '../sim/graph.ts';
+import { clampStationOffset } from '../sim/stations.ts';
 import { listSaveSlots } from '../sim/storage.ts';
 import {
   getAchievementIconSvg,
@@ -159,6 +162,7 @@ export class GameUI {
   private worldSubTab: 'events' | 'regions' | 'rivals' | 'campaign' | 'achievements' = 'events';
   private researchBranch: ResearchBranch | 'all' = 'all';
   private selectedCityId: string | null = null;
+  private selectedStationId: string | null = null;
   private selectedTrainId: string | null = null;
   private buildMode = false;
   private buildLineClass: LineClass = 'classic_160';
@@ -166,6 +170,13 @@ export class GameUI {
   private buildFromCityId: string | null = null;
   private hoveredCityId: string | null = null;
   private hoverPos = { x: 0, y: 0 };
+  private showBuildStationForm = false;
+  private newStationName = '';
+  private newStationType: StationType = 'through';
+  private relocatingStationId: string | null = null;
+  private relocatePreviewOffset: { x: number; y: number } | null = null;
+  private confirmRelocateModal = false;
+  private confirmTypeChange: { stationId: string; stationName: string; targetType: StationType; cost: number } | null = null;
   private pendingMgvUpgrade: {
     trackId: string;
     label: string;
@@ -226,6 +237,9 @@ export class GameUI {
       buildMode: this.buildMode,
       buildLineClass: this.buildLineClass,
       selectedCityId: this.selectedCityId,
+      selectedStationId: this.selectedStationId,
+      relocatingStationId: this.relocatingStationId,
+      relocatePreviewOffset: this.relocatePreviewOffset,
       buildFromCityId: this.buildFromCityId,
       hoveredCityId: this.hoveredCityId,
       selectedTrainId: this.selectedTrainId,
@@ -242,6 +256,11 @@ export class GameUI {
     this.buildMode = false;
     this.buildFromCityId = null;
     this.hoveredCityId = null;
+    this.relocatingStationId = null;
+    this.relocatePreviewOffset = null;
+    this.confirmRelocateModal = false;
+    this.confirmTypeChange = null;
+    this.showBuildStationForm = false;
     this.renderTitleScreen();
   }
 
@@ -255,14 +274,49 @@ export class GameUI {
     this.buildFromCityId = fromCityId;
     if (active) {
       this.activeDrawer = null;
+      this.relocatingStationId = null;
+      this.relocatePreviewOffset = null;
+      this.confirmRelocateModal = false;
     }
     this.lastDrawerKey = '';
   }
 
   public openCity(cityId: string): void {
+    if (this.selectedCityId !== cityId) {
+      this.selectedStationId = null;
+      this.showBuildStationForm = false;
+      this.newStationName = '';
+      this.relocatingStationId = null;
+      this.relocatePreviewOffset = null;
+      this.confirmRelocateModal = false;
+      this.confirmTypeChange = null;
+    }
     this.selectedCityId = cityId;
     this.activeDrawer = 'city';
     this.hoveredCityId = null;
+    this.lastDrawerKey = '';
+  }
+
+  public openStation(stationId: string, cityId: string): void {
+    if (this.selectedCityId !== cityId) {
+      this.showBuildStationForm = false;
+      this.newStationName = '';
+      this.relocatingStationId = null;
+      this.relocatePreviewOffset = null;
+      this.confirmRelocateModal = false;
+      this.confirmTypeChange = null;
+    }
+    this.selectedCityId = cityId;
+    this.selectedStationId = stationId;
+    this.activeDrawer = 'city';
+    this.hoveredCityId = null;
+    this.lastDrawerKey = '';
+  }
+
+  public setRelocatePreviewOffset(stationId: string, offsetX: number, offsetY: number): void {
+    const clamped = clampStationOffset(offsetX, offsetY, this.config.balance.stationOps.maxOffsetRadius);
+    this.relocatingStationId = stationId;
+    this.relocatePreviewOffset = clamped;
     this.lastDrawerKey = '';
   }
 
@@ -270,6 +324,8 @@ export class GameUI {
     this.selectedTrainId = trainId;
     this.activeDrawer = 'train_detail';
     this.hoveredCityId = null;
+    this.relocatingStationId = null;
+    this.relocatePreviewOffset = null;
     this.lastDrawerKey = '';
   }
 
@@ -283,6 +339,12 @@ export class GameUI {
       this.buildMode = false;
       this.buildFromCityId = null;
       this.hoveredCityId = null;
+    }
+    if (this.activeDrawer !== 'city') {
+      this.relocatingStationId = null;
+      this.relocatePreviewOffset = null;
+      this.confirmRelocateModal = false;
+      this.confirmTypeChange = null;
     }
     this.lastDrawerKey = '';
   }
@@ -486,7 +548,7 @@ export class GameUI {
         const limitEl = this.hudContainer.querySelector('#re-tr-limit');
         if (limitEl) limitEl.textContent = `Line limit: ${Math.round(tr.lineSpeedLimitKmh)} km/h · Cap: ${Math.round(tr.targetSpeedKmh)} km/h`;
         const phaseEl = this.hudContainer.querySelector('#re-tr-phase');
-        if (phaseEl) phaseEl.textContent = PHASE_LABELS[tr.motionPhase] ?? tr.motionPhase;
+        if (phaseEl) phaseEl.textContent = tr.reversingAtStationId ? 'Reversing (Terminus)' : (PHASE_LABELS[tr.motionPhase] ?? tr.motionPhase);
         const paxEl = this.hudContainer.querySelector('#re-tr-pax');
         if (paxEl) paxEl.textContent = `${tr.passengerCount} / ${model?.capacity ?? 0}`;
         const nextEl = this.hudContainer.querySelector('#re-tr-next');
@@ -519,6 +581,13 @@ export class GameUI {
       this.worldSubTab,
       this.researchBranch,
       this.selectedCityId,
+      this.selectedStationId,
+      this.showBuildStationForm ? 'BS1' : 'BS0',
+      this.newStationType,
+      this.relocatingStationId ?? '',
+      this.relocatePreviewOffset ? `${this.relocatePreviewOffset.x},${this.relocatePreviewOffset.y}` : '',
+      this.confirmRelocateModal ? 'CR1' : 'CR0',
+      this.confirmTypeChange ? `${this.confirmTypeChange.stationId}:${this.confirmTypeChange.targetType}` : '',
       this.selectedTrainId,
       this.buildMode ? 'B1' : 'B0',
       this.buildLineClass,
@@ -535,6 +604,7 @@ export class GameUI {
       state.tracks.length,
       state.tracks.map((t) => t.lineClass[0]).join(''),
       state.routes.length,
+      (state.stationNodes ?? []).length,
       state.activeEvents.filter((e) => !e.completed && !e.failed).length,
       state.tutorialStep,
       this.routeStops.join(','),
@@ -1055,8 +1125,86 @@ export class GameUI {
          </div>`
       : '';
 
+    let stationModalHtml = '';
+    if (this.confirmRelocateModal && this.relocatingStationId && this.relocatePreviewOffset) {
+      const rSt = this.engine.getStationById(state, this.relocatingStationId);
+      const quote = rSt
+        ? this.engine.getStationRelocateQuote(
+            state,
+            'player',
+            rSt.id,
+            this.relocatePreviewOffset.x,
+            this.relocatePreviewOffset.y
+          )
+        : null;
+      if (rSt && quote && quote.ok) {
+        const canAfford = state.companies.player.cash >= quote.totalCost;
+        stationModalHtml = `
+          <div class="confirm-modal-backdrop" role="dialog" aria-modal="true" aria-label="Confirm Station Relocation">
+            <div class="confirm-modal">
+              <div class="confirm-modal-header">
+                <h3>Confirm Relocation — ${esc(rSt.name)}</h3>
+                <button class="btn btn-sm btn-icon" id="reloc-modal-cancel-x" aria-label="Cancel relocation">${getUiIconSvg('close')}</button>
+              </div>
+              <div class="confirm-modal-body">
+                <div>
+                  Moving <strong>${esc(rSt.name)}</strong> (Lv.${rSt.level}, ${rSt.platforms} platforms, ${rSt.stationType === 'terminus' ? 'Terminus' : 'Through'}) preserves its <strong>level, type, routes, and trains</strong>, and automatically reconnects all <strong>${quote.trackCount}</strong> connected track${quote.trackCount === 1 ? '' : 's'}.
+                </div>
+                <div style="background:#f2e8d4;border:1px solid var(--border);border-radius:10px;padding:9px 11px;font-size:12px;">
+                  <div class="card-row"><span>Base relocation fee</span><strong>${fmtMoney(quote.baseCost)}</strong></div>
+                  <div class="card-row"><span>Station size (Lv.${rSt.level})</span><strong>${fmtMoney(quote.levelCost)}</strong></div>
+                  <div class="card-row"><span>Distance (${quote.distanceUnits.toFixed(1)} units)</span><strong>${fmtMoney(quote.distanceCost)}</strong></div>
+                  <div class="card-row"><span>Track reconnection (${quote.trackCount} line${quote.trackCount === 1 ? '' : 's'})</span><strong>${fmtMoney(quote.reconnectCost)}</strong></div>
+                  <div class="card-row" style="border-top:1px solid var(--border);margin-top:6px;padding-top:6px;font-size:13.5px;">
+                    <strong>Total Price</strong>
+                    <strong style="color:${canAfford ? 'var(--good)' : 'var(--bad)'};">${fmtMoney(quote.totalCost)}</strong>
+                  </div>
+                </div>
+                ${!canAfford ? `<div style="color:var(--bad);font-size:11.5px;font-weight:700;">Insufficient cash (${fmtMoney(state.companies.player.cash)} available).</div>` : ''}
+              </div>
+              <div class="confirm-modal-actions">
+                <button class="btn btn-sm" id="reloc-modal-cancel-btn">Cancel</button>
+                <button class="btn btn-sm btn-primary" id="reloc-modal-confirm-btn" ${canAfford ? '' : 'disabled'}>
+                  Confirm Relocation (${fmtMoneyShort(quote.totalCost)})
+                </button>
+              </div>
+            </div>
+          </div>`;
+      }
+    } else if (this.confirmTypeChange) {
+      const tc = this.confirmTypeChange;
+      const canAfford = state.companies.player.cash >= tc.cost;
+      const extraMin = this.config.balance.stationOps.terminusReverseExtraMinutes;
+      stationModalHtml = `
+        <div class="confirm-modal-backdrop" role="dialog" aria-modal="true" aria-label="Confirm Station Type Change">
+          <div class="confirm-modal">
+            <div class="confirm-modal-header">
+              <h3>Convert ${esc(tc.stationName)}</h3>
+              <button class="btn btn-sm btn-icon" id="stype-cancel-x" aria-label="Cancel">${getUiIconSvg('close')}</button>
+            </div>
+            <div class="confirm-modal-body">
+              <div>
+                Convert <strong>${esc(tc.stationName)}</strong> to a <strong>${tc.targetType === 'terminus' ? 'Terminus ⇥' : 'Through ⇄'}</strong> station for <strong>${fmtMoney(tc.cost)}</strong>?
+              </div>
+              <div style="font-size:12px;color:var(--ink-muted);">
+                ${tc.targetType === 'terminus'
+                  ? `Trains must reverse direction at terminus stations, adding <strong>+${extraMin.toFixed(1)} game min</strong> per stop.`
+                  : `Trains continue smoothly straight through without the <strong>+${extraMin.toFixed(1)} game min</strong> reversal delay.`}
+                No routes or trains will be deleted or stranded.
+              </div>
+            </div>
+            <div class="confirm-modal-actions">
+              <button class="btn btn-sm" id="stype-cancel-btn">Cancel</button>
+              <button class="btn btn-sm btn-primary" id="stype-confirm-btn" ${canAfford ? '' : 'disabled'}>
+                Convert (${fmtMoneyShort(tc.cost)})
+              </button>
+            </div>
+          </div>
+        </div>`;
+    }
+
     this.hudContainer.innerHTML =
-      topHtml + buildBannerHtml + leftCornerHtml + rightControlsHtml + drawerHtml + bottomDockHtml + confirmModalHtml;
+      topHtml + buildBannerHtml + leftCornerHtml + rightControlsHtml + drawerHtml + bottomDockHtml + confirmModalHtml + stationModalHtml;
 
     this.drawerBodyEl = this.hudContainer.querySelector('.drawer-body');
     if (this.drawerBodyEl && prevDrawer === (this.activeDrawer ?? '')) {
@@ -2282,33 +2430,7 @@ export class GameUI {
         ${cs && cs.festivalBoost > 1.2 ? `<div style="margin-top:6px;"><span class="badge warn">Festival Active: ×${cs.festivalBoost.toFixed(1)} Demand!</span></div>` : ''}
       </div>
       ${regionUnlockHtml}
-      <div class="card">
-        <h4>
-          <span>Station Status</span>
-          <span class="badge ${st ? 'good' : regionUnlocked ? '' : 'warn'}">${st ? `Level ${st.level}` : regionUnlocked ? 'No Station' : 'Region Locked'}</span>
-        </h4>
-        ${
-          st
-            ? `<div style="font-size:12px;margin-bottom:8px;">
-                 ${esc(this.config.balance.stationLevels.find((s) => s.level === st.level)?.name ?? '')}
-                 · Waiting: <strong>${totalWait} pax</strong>
-               </div>
-               <div class="card-row">
-                 ${
-                   nextSpec
-                     ? `<button class="btn btn-sm btn-primary" id="city-upgrade-btn" ${p.cash < nextSpec.upgradeCost ? 'disabled' : ''}>
-                          Upgrade Lv.${nextSpec.level} (${fmtMoneyShort(nextSpec.upgradeCost)})
-                        </button>`
-                     : `<span class="badge good">Max Level Hub</span>`
-                 }
-                 <button class="btn btn-sm" id="city-build-from-btn">${getUiIconSvg('track')} Build Line From Here</button>
-               </div>`
-            : regionUnlocked
-            ? `<div style="font-size:12px;color:var(--ink-muted);margin-bottom:8px;">Build a track connected to ${esc(city.name)} to open a station automatically.</div>
-               <button class="btn btn-sm btn-primary" id="city-build-from-btn">${getUiIconSvg('track')} Connect City</button>`
-            : `<div style="font-size:12px;color:var(--ink-muted);">Unlock <strong>${esc(regionObj?.name ?? city.continent)}</strong> above to connect ${esc(city.name)} to your network.</div>`
-        }
-      </div>
+      ${this.renderCityStationsSection(state, city.id, regionUnlocked, totalWait, st ? (nextSpec ?? null) : null)}
       ${tracksHtml}
       ${
         waiting.length > 0
@@ -2328,6 +2450,283 @@ export class GameUI {
           : ''
       }
     `;
+  }
+
+  private renderCityStationsSection(
+    state: GameState,
+    cityId: string,
+    regionUnlocked: boolean,
+    totalWait: number,
+    _legacyNextSpec: GameConfigBundle['balance']['stationLevels'][number] | null
+  ): string {
+    void _legacyNextSpec;
+    const city = getCityById(this.config, cityId);
+    const regionObj = city ? this.config.world.continents.find((c) => c.id === city.continent) : undefined;
+    const p = state.companies.player;
+    const allInCity = this.engine.getStationsInCity(state, cityId);
+    const playerStations = allInCity.filter((s) => s.companyId === 'player');
+    const maxPerCity = this.config.balance.stationOps.maxStationsPerCityPerCompany;
+    const extraMin = this.config.balance.stationOps.terminusReverseExtraMinutes;
+
+    // Sort player stations first so player manages their hubs effortlessly
+    const ordered = [...allInCity].sort((a, b) => {
+      if (a.companyId === 'player' && b.companyId !== 'player') return -1;
+      if (a.companyId !== 'player' && b.companyId === 'player') return 1;
+      return b.level - a.level;
+    });
+
+    const activeSt: DetailedStation | undefined =
+      ordered.find((s) => s.id === this.selectedStationId) ??
+      playerStations[0] ??
+      ordered[0];
+
+    if (activeSt && this.selectedStationId !== activeSt.id) {
+      this.selectedStationId = activeSt.id;
+    }
+
+    const canBuildMore = regionUnlocked && playerStations.length < maxPerCity;
+    const newThroughCost = this.engine.getNewStationCost(state, 'player', cityId, 'through');
+    const newTermCost = this.engine.getNewStationCost(state, 'player', cityId, 'terminus');
+    const buildCost = this.newStationType === 'terminus' ? newTermCost : newThroughCost;
+
+    const switcherHtml = `
+      <div class="card">
+        <h4>
+          <span>Stations in ${esc(city?.name ?? cityId)} (${playerStations.length}/${maxPerCity} yours)</span>
+          ${
+            canBuildMore
+              ? `<button class="btn btn-sm ${this.showBuildStationForm ? '' : 'btn-primary'}" id="toggle-build-station-btn">
+                   ${this.showBuildStationForm ? 'Cancel' : '+ Build Station'}
+                 </button>`
+              : regionUnlocked
+              ? `<span class="badge warn">Max ${maxPerCity}</span>`
+              : `<span class="badge warn">Locked</span>`
+          }
+        </h4>
+        ${
+          ordered.length > 0
+            ? `<div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:6px;">
+                 ${ordered
+                   .map((s) => {
+                     const isSel = activeSt?.id === s.id;
+                     const isMine = s.companyId === 'player';
+                     const glyph = s.stationType === 'terminus' ? '⇥' : '⇄';
+                     const compTag = isMine ? '' : ` · ${esc(getRivalConfig(this.config, s.companyId)?.shortName ?? s.companyId)}`;
+                     return `<button class="btn btn-sm ${isSel ? 'btn-primary' : ''}" data-select-station="${s.id}" style="${!isMine && !isSel ? 'opacity:0.85;' : ''}">
+                               ${esc(s.name)} (Lv.${s.level} · ${s.platforms}P ${glyph}${compTag})
+                             </button>`;
+                   })
+                   .join('')}
+               </div>`
+            : regionUnlocked
+            ? `<div style="font-size:12px;color:var(--ink-muted);margin:4px 0 8px;">No station here yet. Build a track to ${esc(city?.name ?? cityId)} or open a station above!</div>
+               <button class="btn btn-sm btn-primary" id="city-build-from-btn">${getUiIconSvg('track')} Connect City</button>`
+            : `<div style="font-size:12px;color:var(--ink-muted);">Unlock <strong>${esc(regionObj?.name ?? city?.continent ?? '')}</strong> above to build stations or tracks in ${esc(city?.name ?? cityId)}.</div>`
+        }
+        ${
+          this.showBuildStationForm && canBuildMore
+            ? `<div style="margin-top:9px;padding-top:9px;border-top:1px dashed var(--border);">
+                 <div style="font-size:11.5px;font-weight:700;margin-bottom:5px;">New Station in ${esc(city?.name ?? cityId)}</div>
+                 <input class="text-input" id="new-station-name" placeholder="Station name (optional)" value="${esc(this.newStationName)}" style="width:100%;padding:5px 9px;font-size:12px;margin-bottom:6px;" />
+                 <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:6px;">
+                   <button class="btn btn-sm ${this.newStationType === 'through' ? 'btn-primary' : ''}" data-new-stype="through">
+                     ⇄ Through (${fmtMoneyShort(newThroughCost)})
+                   </button>
+                   <button class="btn btn-sm ${this.newStationType === 'terminus' ? 'btn-primary' : ''}" data-new-stype="terminus">
+                     ⇥ Terminus (${fmtMoneyShort(newTermCost)})
+                   </button>
+                 </div>
+                 <div style="font-size:10.5px;color:var(--ink-muted);margin-bottom:6px;">
+                   ${this.newStationType === 'terminus'
+                     ? `Terminus: dead-end bays, 10% cheaper to build, trains reverse (+${extraMin.toFixed(1)} game min/stop).`
+                     : `Through: double-ended tracks, trains continue smoothly without reversal delay.`}
+                 </div>
+                 <button class="btn btn-sm btn-primary" id="confirm-build-station-btn" ${p.cash >= buildCost ? '' : 'disabled'}>
+                   Build ${this.newStationType === 'terminus' ? 'Terminus' : 'Through'} (${fmtMoney(buildCost)})
+                 </button>
+               </div>`
+            : ''
+        }
+      </div>
+    `;
+
+    if (!activeSt) return switcherHtml;
+
+    const isMine = activeSt.companyId === 'player';
+    const curSpec = this.config.balance.stationLevels.find((s) => s.level === activeSt.level) ?? this.config.balance.stationLevels[0];
+    const nextSpec = this.config.balance.stationLevels.find((s) => s.level === activeSt.level + 1) ?? null;
+    const otherType: StationType = activeSt.stationType === 'terminus' ? 'through' : 'terminus';
+    const typeChangeCost = isMine ? this.engine.getStationTypeChangeCost(state, 'player', activeSt.id, otherType) : 0;
+    const isRelocating = this.relocatingStationId === activeSt.id;
+    const maxR = this.config.balance.stationOps.maxOffsetRadius;
+    const prevOff = isRelocating && this.relocatePreviewOffset
+      ? this.relocatePreviewOffset
+      : { x: activeSt.offsetX, y: activeSt.offsetY };
+    const relocQuote = isRelocating
+      ? this.engine.getStationRelocateQuote(state, 'player', activeSt.id, prevOff.x, prevOff.y)
+      : null;
+
+    const demandPct = Math.round((curSpec?.demandBonus ?? 0) * 100);
+    const compName = state.companies[activeSt.companyId]?.name ?? activeSt.companyId;
+    const typeBadge = activeSt.stationType === 'terminus' ? '⇥ Terminus' : '⇄ Through';
+
+    const detailCardHtml = `
+      <div class="card">
+        <h4>
+          <span>${esc(activeSt.name)}</span>
+          <span class="badge ${isMine ? 'good' : 'warn'}">${isMine ? `Lv.${activeSt.level} · ${esc(curSpec.name)}` : esc(compName)}</span>
+        </h4>
+        <div class="telemetry-grid" style="margin-top:4px;gap:5px;">
+          <div class="telemetry-box" style="padding:5px 8px;">
+            <div class="t-label">Type</div>
+            <div class="t-val" style="font-size:12.5px;">${typeBadge}</div>
+            <div class="t-sub">${activeSt.stationType === 'terminus' ? `Reverse +${extraMin.toFixed(1)} min` : 'Trains continue'}</div>
+          </div>
+          <div class="telemetry-box" style="padding:5px 8px;">
+            <div class="t-label">Platforms</div>
+            <div class="t-val" style="font-size:12.5px;">${activeSt.platforms} platforms</div>
+            <div class="t-sub">Level ${activeSt.level} / 5</div>
+          </div>
+          <div class="telemetry-box" style="padding:5px 8px;">
+            <div class="t-label">Capacity &amp; Demand</div>
+            <div class="t-val" style="font-size:12.5px;">${curSpec.capacity} pax</div>
+            <div class="t-sub">Waiting: ${totalWait} · +${demandPct}% pax</div>
+          </div>
+          <div class="telemetry-box" style="padding:5px 8px;">
+            <div class="t-label">Rent / Running Cost</div>
+            <div class="t-val" style="font-size:12.5px;">+${fmtMoneyShort(curSpec.monthlyRent)} / -${fmtMoneyShort(curSpec.monthlyUpkeep)}</div>
+            <div class="t-sub">Per 3h · Board ${curSpec.boardingRate}/s</div>
+          </div>
+        </div>
+        ${
+          isMine
+            ? `<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:8px;">
+                 ${
+                   nextSpec
+                     ? `<button class="btn btn-sm btn-primary" id="station-upgrade-btn" data-station-id="${activeSt.id}" ${p.cash < nextSpec.upgradeCost ? 'disabled' : ''}>
+                          Upgrade Lv.${nextSpec.level} → ${nextSpec.platforms}P (${fmtMoneyShort(nextSpec.upgradeCost)})
+                        </button>`
+                     : `<span class="badge good">Max Level (12P)</span>`
+                 }
+                 <button class="btn btn-sm" id="station-switch-type-btn" data-station-id="${activeSt.id}" data-target-type="${otherType}">
+                   Switch to ${otherType === 'terminus' ? 'Terminus ⇥' : 'Through ⇄'} (${fmtMoneyShort(typeChangeCost)})
+                 </button>
+                 <button class="btn btn-sm ${isRelocating ? 'btn-danger' : ''}" id="station-relocate-toggle-btn" data-station-id="${activeSt.id}">
+                   ${isRelocating ? 'Cancel Move' : 'Relocate'}
+                 </button>
+                 <button class="btn btn-sm" id="city-build-from-btn">${getUiIconSvg('track')} Build Line</button>
+               </div>
+               ${
+                 nextSpec
+                   ? `<div style="font-size:10.5px;color:var(--ink-muted);margin-top:5px;">
+                        Next Lv.${nextSpec.level} (${esc(nextSpec.name)}): <strong>${nextSpec.platforms}P</strong>, ${nextSpec.capacity} pax cap, +${Math.round(nextSpec.demandBonus * 100)}% passengers, running cost ${fmtMoneyShort(nextSpec.monthlyUpkeep)}/3h.
+                      </div>`
+                   : ''
+               }
+               ${
+                 isRelocating
+                   ? `<div style="margin-top:8px;padding:8px 10px;background:#eef9f3;border:1px solid #10b981;border-radius:10px;">
+                        <div style="font-size:11.5px;font-weight:700;color:#065f46;margin-bottom:4px;">Relocate ${esc(activeSt.name)} — Tap inside green ring on map or nudge:</div>
+                        <div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px;">
+                          <button class="btn btn-sm" data-reloc-nudge="-8,0">← W</button>
+                          <button class="btn btn-sm" data-reloc-nudge="8,0">E →</button>
+                          <button class="btn btn-sm" data-reloc-nudge="0,-8">↑ N</button>
+                          <button class="btn btn-sm" data-reloc-nudge="0,8">S ↓</button>
+                          <span style="font-size:10.5px;color:#065f46;align-self:center;margin-left:4px;">Offset: (${prevOff.x.toFixed(0)}, ${prevOff.y.toFixed(0)}) / max ${maxR}</span>
+                        </div>
+                        ${
+                          relocQuote && relocQuote.ok
+                            ? `<div style="font-size:11px;margin-bottom:6px;color:#0f2e22;">
+                                 Base ${fmtMoneyShort(relocQuote.baseCost)} + Lv.${activeSt.level} ${fmtMoneyShort(relocQuote.levelCost)} + Dist ${fmtMoneyShort(relocQuote.distanceCost)} + ${relocQuote.trackCount} track${relocQuote.trackCount === 1 ? '' : 's'} ${fmtMoneyShort(relocQuote.reconnectCost)} = <strong>${fmtMoney(relocQuote.totalCost)}</strong>
+                               </div>
+                               <button class="btn btn-sm btn-primary" id="station-relocate-review-btn">
+                                 Review &amp; Confirm Move (${fmtMoneyShort(relocQuote.totalCost)})
+                               </button>`
+                            : `<div style="font-size:11px;color:#7c4a12;">Tap a new spot inside the green circle on the map (or click N/S/E/W) to see total relocation cost.</div>`
+                        }
+                      </div>`
+                   : ''
+               }`
+            : `<div style="font-size:11px;color:var(--ink-muted);margin-top:6px;">Operated by ${esc(compName)} (read-only view).</div>`
+        }
+      </div>
+    `;
+
+    // Routes card for the selected station (add, move to sibling station, or remove safely!)
+    const routeEntries = this.engine.getRoutesAtStation(state, activeSt.id);
+    const siblingStations = playerStations.filter((s) => s.id !== activeSt.id);
+    const eligibleToAdd = isMine
+      ? state.routes.filter((rt) => {
+          if (rt.companyId !== 'player') return false;
+          const alreadyHere = (rt.stationIds ?? []).includes(activeSt.id);
+          if (alreadyHere) return false;
+          // Either stops at a different station in this city (move!) OR touches a city with a track to this city (extend!)
+          if (rt.cityIds.includes(cityId)) return true;
+          const first = rt.cityIds[0];
+          const last = rt.cityIds[rt.cityIds.length - 1];
+          return Boolean(getTrackBetween(state, 'player', cityId, first) || getTrackBetween(state, 'player', last, cityId));
+        })
+      : [];
+
+    const routesHtml = `
+      <div class="card">
+        <h4>
+          <span>Routes at ${esc(activeSt.name)} (${routeEntries.length})</span>
+        </h4>
+        ${
+          routeEntries.length === 0
+            ? `<div style="font-size:11.5px;color:var(--ink-muted);">No routes stop at this station yet.</div>`
+            : routeEntries
+                .map(({ route, stopIndices }) => {
+                  const trainCount = state.trains.filter((t) => t.routeId === route.id && t.companyId === route.companyId).length;
+                  const stopsText = route.cityIds.map((cid) => getCityById(this.config, cid)?.name ?? cid).join(' ↔ ');
+                  const stopIdx = stopIndices[0];
+                  return `
+                    <div style="padding:6px 0;border-bottom:1px solid var(--border);">
+                      <div class="card-row">
+                        <span style="font-size:12px;"><strong>${esc(route.name)}</strong></span>
+                        <span class="badge ${route.active ? 'good' : 'warn'}">${trainCount} ${trainCount === 1 ? 'train' : 'trains'}</span>
+                      </div>
+                      <div style="font-size:10.5px;color:var(--ink-muted);margin:2px 0 4px;">${esc(stopsText)}</div>
+                      ${
+                        isMine
+                          ? `<div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
+                               ${
+                                 siblingStations.length > 0
+                                   ? `<select class="text-input" data-move-select="${route.id}|${stopIdx}" style="font-size:11px;padding:3px 6px;">
+                                        ${siblingStations.map((sib) => `<option value="${sib.id}">→ ${esc(sib.name)}</option>`).join('')}
+                                      </select>
+                                      <button class="btn btn-sm" data-move-route="${route.id}" data-stop-idx="${stopIdx}">Move</button>`
+                                   : ''
+                               }
+                               <button class="btn btn-sm btn-danger" data-remove-route-station="${activeSt.id}" data-route-id="${route.id}">Remove</button>
+                             </div>`
+                          : ''
+                      }
+                    </div>
+                  `;
+                })
+                .join('')
+        }
+        ${
+          isMine && eligibleToAdd.length > 0
+            ? `<div style="display:flex;gap:5px;align-items:center;margin-top:8px;flex-wrap:wrap;">
+                 <select class="text-input" id="add-route-station-select" style="flex:1;min-width:140px;font-size:11.5px;padding:4px 6px;">
+                   ${eligibleToAdd
+                     .map((rt) => {
+                       const tag = rt.cityIds.includes(cityId) ? ' (move here)' : ' (extend)';
+                       return `<option value="${rt.id}">${esc(rt.name)}${tag}</option>`;
+                     })
+                     .join('')}
+                 </select>
+                 <button class="btn btn-sm btn-primary" id="add-route-station-btn" data-station-id="${activeSt.id}">+ Add Route</button>
+               </div>`
+            : ''
+        }
+      </div>
+    `;
+
+    return switcherHtml + detailCardHtml + routesHtml;
   }
 
   private renderTrainDetailPanel(state: GameState): string {
@@ -2363,7 +2762,7 @@ export class GameUI {
           </div>
           <div class="telemetry-box">
             <div class="t-label">Status</div>
-            <div class="t-val" id="re-tr-phase">${esc(PHASE_LABELS[tr.motionPhase] ?? tr.motionPhase)}</div>
+            <div class="t-val" id="re-tr-phase">${esc(tr.reversingAtStationId ? 'Reversing (Terminus)' : (PHASE_LABELS[tr.motionPhase] ?? tr.motionPhase))}</div>
             <div class="t-sub">Top speed: ${model?.speedKmh ?? 0} km/h</div>
           </div>
           <div class="telemetry-box">
@@ -2776,7 +3175,183 @@ export class GameUI {
       this.forceRefresh(state, settings);
     });
 
-    // City panel
+    // City & detailed station panel bindings
+    on('[data-select-station]', 'click', (el) => {
+      const sid = el.getAttribute('data-select-station');
+      if (!sid) return;
+      this.selectedStationId = sid;
+      this.relocatingStationId = null;
+      this.relocatePreviewOffset = null;
+      this.confirmRelocateModal = false;
+      this.confirmTypeChange = null;
+      this.forceRefresh(state, settings);
+    });
+    on('#toggle-build-station-btn', 'click', () => {
+      this.showBuildStationForm = !this.showBuildStationForm;
+      this.newStationName = '';
+      this.forceRefresh(state, settings);
+    });
+    on('#new-station-name', 'input', (el) => {
+      this.newStationName = (el as HTMLInputElement).value;
+    });
+    on('[data-new-stype]', 'click', (el) => {
+      const t = el.getAttribute('data-new-stype') as StationType;
+      if (t === 'through' || t === 'terminus') {
+        this.newStationType = t;
+        this.forceRefresh(state, settings);
+      }
+    });
+    on('#confirm-build-station-btn', 'click', () => {
+      if (!this.selectedCityId) return;
+      const res = this.engine.buildStation(state, 'player', this.selectedCityId, {
+        name: this.newStationName.trim() || undefined,
+        stationType: this.newStationType,
+      });
+      if (res.ok && res.id) {
+        this.selectedStationId = res.id;
+        this.showBuildStationForm = false;
+        this.newStationName = '';
+        this.cb.onFlushAutosave();
+        this.cb.onShowToast('New station opened!', 'good');
+      } else {
+        this.cb.onShowToast(res.reason ?? 'Could not build station', 'bad');
+      }
+      this.forceRefresh(state, settings);
+    });
+    on('#station-upgrade-btn', 'click', (el) => {
+      const sid = el.getAttribute('data-station-id');
+      if (!sid) return;
+      const res = this.engine.upgradeDetailedStation(state, 'player', sid);
+      if (res.ok) this.cb.onFlushAutosave();
+      this.cb.onShowToast(res.ok ? 'Station upgraded!' : (res.reason ?? 'Cannot upgrade'), res.ok ? 'good' : 'bad');
+      this.forceRefresh(state, settings);
+    });
+    on('#station-switch-type-btn', 'click', (el) => {
+      const sid = el.getAttribute('data-station-id');
+      const targetType = el.getAttribute('data-target-type') as StationType;
+      if (!sid || (targetType !== 'through' && targetType !== 'terminus')) return;
+      const st = this.engine.getStationById(state, sid);
+      if (!st) return;
+      const cost = this.engine.getStationTypeChangeCost(state, 'player', sid, targetType);
+      this.confirmTypeChange = { stationId: sid, stationName: st.name, targetType, cost };
+      this.forceRefresh(state, settings);
+    });
+    on('#stype-cancel-btn', 'click', () => {
+      this.confirmTypeChange = null;
+      this.forceRefresh(state, settings);
+    });
+    on('#stype-cancel-x', 'click', () => {
+      this.confirmTypeChange = null;
+      this.forceRefresh(state, settings);
+    });
+    on('#stype-confirm-btn', 'click', () => {
+      const tc = this.confirmTypeChange;
+      this.confirmTypeChange = null;
+      if (!tc) return;
+      const res = this.engine.changeStationType(state, 'player', tc.stationId, tc.targetType);
+      if (res.ok) this.cb.onFlushAutosave();
+      this.cb.onShowToast(
+        res.ok ? `Converted to ${tc.targetType === 'terminus' ? 'Terminus' : 'Through'} station!` : (res.reason ?? 'Cannot convert'),
+        res.ok ? 'good' : 'bad'
+      );
+      this.forceRefresh(state, settings);
+    });
+    on('#station-relocate-toggle-btn', 'click', (el) => {
+      const sid = el.getAttribute('data-station-id');
+      if (!sid) return;
+      if (this.relocatingStationId === sid) {
+        this.relocatingStationId = null;
+        this.relocatePreviewOffset = null;
+        this.confirmRelocateModal = false;
+      } else {
+        const st = this.engine.getStationById(state, sid);
+        this.relocatingStationId = sid;
+        this.relocatePreviewOffset = st ? { x: st.offsetX, y: st.offsetY } : { x: 0, y: 0 };
+        this.confirmRelocateModal = false;
+      }
+      this.forceRefresh(state, settings);
+    });
+    on('[data-reloc-nudge]', 'click', (el) => {
+      if (!this.relocatingStationId) return;
+      const raw = el.getAttribute('data-reloc-nudge') ?? '0,0';
+      const [dx, dy] = raw.split(',').map(Number);
+      const st = this.engine.getStationById(state, this.relocatingStationId);
+      const base = this.relocatePreviewOffset ?? { x: st?.offsetX ?? 0, y: st?.offsetY ?? 0 };
+      const clamped = clampStationOffset(base.x + dx, base.y + dy, this.config.balance.stationOps.maxOffsetRadius);
+      this.relocatePreviewOffset = clamped;
+      this.forceRefresh(state, settings);
+    });
+    on('#station-relocate-review-btn', 'click', () => {
+      if (!this.relocatingStationId || !this.relocatePreviewOffset) return;
+      this.confirmRelocateModal = true;
+      this.forceRefresh(state, settings);
+    });
+    on('#reloc-modal-cancel-btn', 'click', () => {
+      this.confirmRelocateModal = false;
+      this.forceRefresh(state, settings);
+    });
+    on('#reloc-modal-cancel-x', 'click', () => {
+      this.confirmRelocateModal = false;
+      this.forceRefresh(state, settings);
+    });
+    on('#reloc-modal-confirm-btn', 'click', () => {
+      const sid = this.relocatingStationId;
+      const off = this.relocatePreviewOffset;
+      this.confirmRelocateModal = false;
+      if (!sid || !off) return;
+      const res = this.engine.relocateStation(state, 'player', sid, off.x, off.y);
+      if (res.ok) {
+        this.relocatingStationId = null;
+        this.relocatePreviewOffset = null;
+        this.cb.onFlushAutosave();
+      }
+      this.cb.onShowToast(
+        res.ok ? 'Station relocated & tracks reconnected!' : (res.reason ?? 'Cannot relocate'),
+        res.ok ? 'good' : 'bad'
+      );
+      this.forceRefresh(state, settings);
+    });
+    on('[data-move-route]', 'click', (el) => {
+      const routeId = el.getAttribute('data-move-route')!;
+      const stopIdx = Number(el.getAttribute('data-stop-idx'));
+      const sel = this.hudContainer.querySelector(`[data-move-select="${routeId}|${stopIdx}"]`) as HTMLSelectElement | null;
+      const targetId = sel?.value;
+      if (!targetId) return;
+      const res = this.engine.moveRouteToStation(state, 'player', routeId, stopIdx, targetId);
+      if (res.ok) {
+        this.cb.onFlushAutosave();
+        this.cb.onShowToast('Route moved to selected station!', 'good');
+      } else {
+        this.cb.onShowToast(res.reason ?? 'Could not move route', 'bad');
+      }
+      this.forceRefresh(state, settings);
+    });
+    on('[data-remove-route-station]', 'click', (el) => {
+      const sid = el.getAttribute('data-remove-route-station')!;
+      const routeId = el.getAttribute('data-route-id')!;
+      const res = this.engine.removeRouteFromStation(state, 'player', sid, routeId);
+      if (res.ok) {
+        this.cb.onFlushAutosave();
+        this.cb.onShowToast(res.note ?? 'Route removed from station.', 'info');
+      } else {
+        this.cb.onShowToast(res.reason ?? 'Could not remove route', 'bad');
+      }
+      this.forceRefresh(state, settings);
+    });
+    on('#add-route-station-btn', 'click', (el) => {
+      const sid = el.getAttribute('data-station-id')!;
+      const sel = this.hudContainer.querySelector('#add-route-station-select') as HTMLSelectElement | null;
+      const routeId = sel?.value;
+      if (!routeId) return;
+      const res = this.engine.addRouteToStation(state, 'player', sid, routeId, 'auto');
+      if (res.ok) {
+        this.cb.onFlushAutosave();
+        this.cb.onShowToast('Route added to station!', 'good');
+      } else {
+        this.cb.onShowToast(res.reason ?? 'Could not add route', 'bad');
+      }
+      this.forceRefresh(state, settings);
+    });
     on('#city-upgrade-btn', 'click', () => {
       if (!this.selectedCityId) return;
       const res = this.engine.upgradeStation(state, 'player', this.selectedCityId);
