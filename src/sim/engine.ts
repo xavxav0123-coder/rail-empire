@@ -13,6 +13,7 @@ import type {
   GameState,
   LineClass,
   MaterialId,
+  Point2D,
   RouteState,
   SimVisualEvent,
   StaffRole,
@@ -59,8 +60,9 @@ import {
   splitDemandByCompetition,
 } from './economy.ts';
 import {
-  anchorWaypointsToEndpoints,
+  buildStationToStationWaypoints,
   clampStationOffset,
+  computeStationAngleFromNeighbors,
   computeStationAngleFromTracks,
   createStationNode,
   findPrimaryStationInCity,
@@ -69,6 +71,7 @@ import {
   getStationNodes,
   getStationPlatformsForLevel,
   getStationWorldPos,
+  snapOffsetToLand,
 } from './stations.ts';
 import { runRivalAiTurn } from './ai.ts';
 import { SAVE_VERSION } from './storage.ts';
@@ -114,6 +117,7 @@ export class RailEmpireEngine {
   readonly config: GameConfigBundle;
   readonly terrainMap: TerrainMap;
   private fxListener?: FxListener;
+  private legWaypointsCache = new Map<string, Point2D[]>();
 
   constructor(config: GameConfigBundle, fxListener?: FxListener) {
     this.config = config;
@@ -825,6 +829,147 @@ export class RailEmpireEngine {
   }
 
   /**
+   * Computes canonical tangent-matched waypoints connecting two specific stations' platforms & portals.
+   * Sign of `lateralOffset` is canonicalized by city order so outbound and return directions trace the same curve.
+   */
+  getStationWaypointsForLeg(
+    stA: DetailedStation,
+    stB: DetailedStation,
+    lateralOffset = 0
+  ): Point2D[] {
+    const flip = stA.cityId <= stB.cityId ? 1 : -1;
+    const lat = lateralOffset * flip;
+    const key = `${stA.id}|${stB.id}|${stA.offsetX.toFixed(1)},${stA.offsetY.toFixed(1)},${stA.angle.toFixed(3)},${stA.stationType},${stA.level}|${stB.offsetX.toFixed(1)},${stB.offsetY.toFixed(1)},${stB.angle.toFixed(3)},${stB.stationType},${stB.level}|${Math.round(lat * 10)}`;
+    const cached = this.legWaypointsCache.get(key);
+    if (cached) return cached;
+    const pts = buildStationToStationWaypoints(this.config, stA, stB, this.terrainMap, lat);
+    if (this.legWaypointsCache.size > 4000) this.legWaypointsCache.clear();
+    this.legWaypointsCache.set(key, pts);
+    return pts;
+  }
+
+  /**
+   * Recomputes station orientation angles from the actual route legs stopping at each station
+   * (falling back to company track neighbors when no route serves the station yet).
+   * Through stations align along the average rail axis; terminus stations face their open throat (+dir)
+   * toward their connected approaches so buffers stay cleanly behind the bays.
+   */
+  private recomputeStationAngles(state: GameState, companyId?: CompanyId, cityId?: string): void {
+    const nodes = getStationNodes(state);
+    for (const st of nodes) {
+      if (companyId && st.companyId !== companyId) continue;
+      if (cityId && st.cityId !== cityId) continue;
+
+      const stPos = getStationWorldPos(this.config, st);
+      const neighborPts: Point2D[] = [];
+
+      // First prefer exact station positions of routes stopping at this station
+      for (const rt of state.routes) {
+        if (rt.companyId !== st.companyId || !rt.stationIds || rt.stationIds.length !== rt.cityIds.length) continue;
+        for (let i = 0; i < rt.cityIds.length; i++) {
+          if (rt.stationIds[i] !== st.id) continue;
+          if (i > 0) {
+            const prevSt = findStationById(state, rt.stationIds[i - 1]);
+            if (prevSt) neighborPts.push(getStationWorldPos(this.config, prevSt));
+          } else if (rt.loop && rt.cityIds.length >= 3) {
+            const wrapSt = findStationById(state, rt.stationIds[rt.stationIds.length - 1]);
+            if (wrapSt) neighborPts.push(getStationWorldPos(this.config, wrapSt));
+          }
+          if (i < rt.cityIds.length - 1) {
+            const nextSt = findStationById(state, rt.stationIds[i + 1]);
+            if (nextSt) neighborPts.push(getStationWorldPos(this.config, nextSt));
+          } else if (rt.loop && rt.cityIds.length >= 3) {
+            const wrapSt = findStationById(state, rt.stationIds[0]);
+            if (wrapSt) neighborPts.push(getStationWorldPos(this.config, wrapSt));
+          }
+        }
+      }
+
+      // Fall back to company tracks touching this city when no route stops at this station yet
+      if (neighborPts.length === 0) {
+        for (const seg of state.tracks) {
+          if (seg.companyId !== st.companyId) continue;
+          if (seg.cityA !== st.cityId && seg.cityB !== st.cityId) continue;
+          const otherCityId = seg.cityA === st.cityId ? seg.cityB : seg.cityA;
+          const otherSt = this.getStationForTrackEndpoint(state, st.companyId, otherCityId, st.cityId);
+          if (otherSt) {
+            neighborPts.push(getStationWorldPos(this.config, otherSt));
+          } else {
+            const otherCity = getCityById(this.config, otherCityId);
+            if (otherCity) neighborPts.push({ x: otherCity.x, y: otherCity.y });
+          }
+        }
+      }
+
+      if (neighborPts.length > 0) {
+        st.angle = computeStationAngleFromNeighbors(st, stPos, neighborPts);
+      }
+    }
+  }
+
+  private getLegStationsForTrain(
+    state: GameState,
+    tr: TrainState
+  ): { fromSt?: DetailedStation; toSt?: DetailedStation } {
+    if (!tr.routeId) return {};
+    const route = state.routes.find((r) => r.id === tr.routeId);
+    if (!route || !route.stationIds || route.stationIds.length !== route.cityIds.length) {
+      return {
+        fromSt: findPrimaryStationInCity(state, tr.companyId, tr.currentCityId),
+        toSt: findPrimaryStationInCity(state, tr.companyId, tr.targetCityId),
+      };
+    }
+    const fromSt =
+      findStationById(state, route.stationIds[tr.stopIndex]) ??
+      findPrimaryStationInCity(state, tr.companyId, tr.currentCityId);
+    const upcoming = getNextStopIndex(route.cityIds.length, tr.stopIndex, tr.direction, route.loop);
+    const toIdx = route.cityIds[upcoming.nextIndex] === tr.targetCityId
+      ? upcoming.nextIndex
+      : route.cityIds.indexOf(tr.targetCityId);
+    const toSt =
+      (toIdx >= 0 ? findStationById(state, route.stationIds[toIdx]) : undefined) ??
+      findPrimaryStationInCity(state, tr.companyId, tr.targetCityId);
+    return { fromSt, toSt };
+  }
+
+  private reprojectTrainToRouteLeg(state: GameState, tr: TrainState, seg?: GameState['tracks'][number]): void {
+    const { fromSt, toSt } = this.getLegStationsForTrain(state, tr);
+    if (tr.segmentProgress < 0.005) {
+      if (fromSt) {
+        const pos = getStationWorldPos(this.config, fromSt);
+        tr.x = pos.x;
+        tr.y = pos.y;
+        tr.angle = fromSt.angle;
+        return;
+      }
+    }
+    if (fromSt && toSt) {
+      const legPts = this.getStationWaypointsForLeg(fromSt, toSt, 0);
+      if (legPts.length >= 2) {
+        const pt = pointAlongWaypoints(legPts, Math.max(0, Math.min(1, tr.segmentProgress)));
+        tr.x = pt.x;
+        tr.y = pt.y;
+        tr.angle = pt.angle;
+        return;
+      }
+    }
+    if (seg && seg.waypoints.length >= 2) {
+      const forward = seg.cityA === tr.currentCityId;
+      const wT = forward ? tr.segmentProgress : 1 - tr.segmentProgress;
+      const pt = pointAlongWaypoints(seg.waypoints, wT);
+      tr.x = pt.x;
+      tr.y = pt.y;
+      tr.angle = forward ? pt.angle : pt.angle + Math.PI;
+      return;
+    }
+    const curCity = getCityById(this.config, tr.currentCityId);
+    if (curCity) {
+      tr.x = curCity.x;
+      tr.y = curCity.y;
+    }
+  }
+
+  /**
    * Re-projects saved track waypoints and train positions onto the current world.json
    * canvas projection so pre-expansion v2 saves load with 100% accurate geometry and zero data loss.
    */
@@ -852,16 +997,12 @@ export class RailEmpireEngine {
 
     this.ensureStationsInitialized(state);
 
-    // Re-anchor tracks to exact station world coordinates so relocated stations stay connected after reload
+    // Rebuild all track waypoints directly between exact station platform centers & portals
     for (const seg of state.tracks) {
-      const a = getCityById(this.config, seg.cityA);
-      const b = getCityById(this.config, seg.cityB);
-      if (a && b && seg.waypoints.length >= 2) {
-        const stA = this.getStationForTrackEndpoint(state, seg.companyId, seg.cityA, seg.cityB);
-        const stB = this.getStationForTrackEndpoint(state, seg.companyId, seg.cityB, seg.cityA);
-        const endA = stA ? getStationWorldPos(this.config, stA) : { x: a.x, y: a.y };
-        const endB = stB ? getStationWorldPos(this.config, stB) : { x: b.x, y: b.y };
-        seg.waypoints = anchorWaypointsToEndpoints(seg.waypoints, endA, endB);
+      const stA = this.getStationForTrackEndpoint(state, seg.companyId, seg.cityA, seg.cityB);
+      const stB = this.getStationForTrackEndpoint(state, seg.companyId, seg.cityB, seg.cityA);
+      if (stA && stB) {
+        seg.waypoints = this.getStationWaypointsForLeg(stA, stB, 0);
       }
       segByPair.set(`${seg.companyId}|${seg.cityA}|${seg.cityB}`, seg);
       segByPair.set(`${seg.companyId}|${seg.cityB}|${seg.cityA}`, seg);
@@ -869,29 +1010,7 @@ export class RailEmpireEngine {
 
     for (const tr of state.trains) {
       const seg = tr.routeId ? segByPair.get(`${tr.companyId}|${tr.currentCityId}|${tr.targetCityId}`) : undefined;
-      if (seg && seg.waypoints.length >= 2) {
-        const forward = seg.cityA === tr.currentCityId;
-        const wT = forward ? tr.segmentProgress : 1 - tr.segmentProgress;
-        const pt = pointAlongWaypoints(seg.waypoints, wT);
-        tr.x = pt.x;
-        tr.y = pt.y;
-        tr.angle = forward ? pt.angle : pt.angle + Math.PI;
-      } else {
-        const route = tr.routeId ? state.routes.find((r) => r.id === tr.routeId) : undefined;
-        const stId = route?.stationIds?.[tr.stopIndex];
-        const st = findStationById(state, stId) ?? findPrimaryStationInCity(state, tr.companyId, tr.currentCityId);
-        if (st) {
-          const pos = getStationWorldPos(this.config, st);
-          tr.x = pos.x;
-          tr.y = pos.y;
-        } else {
-          const curCity = getCityById(this.config, tr.currentCityId);
-          if (curCity) {
-            tr.x = curCity.x;
-            tr.y = curCity.y;
-          }
-        }
-      }
+      this.reprojectTrainToRouteLeg(state, tr, seg);
     }
 
     // Ensure every company has unlockedRegions initialized and owns access to any region with existing assets
@@ -912,11 +1031,12 @@ export class RailEmpireEngine {
 
   /**
    * Ensures every company (player & rivals) owns at least one DetailedStation in every city
-   * its network serves and migrates existing routes to reference those station IDs cleanly.
+   * its network serves, keeps coastal stations on dry land, and migrates existing routes cleanly.
    */
   ensureStationsInitialized(state: GameState): void {
     const nodes = getStationNodes(state);
     const companyIds: CompanyId[] = ['player', 'ironclad', 'atlas', 'emerald'];
+    const maxOffset = this.config.balance.stationOps.maxOffsetRadius;
 
     for (const cid of companyIds) {
       const company = state.companies[cid];
@@ -935,16 +1055,24 @@ export class RailEmpireEngine {
       }
 
       for (const cityId of servedCities) {
-        if (!getCityById(this.config, cityId)) continue;
+        const city = getCityById(this.config, cityId);
+        if (!city) continue;
         const legacy = company.stations[cityId];
         const existing = findStationsInCity(state, cityId, cid);
         if (existing.length === 0) {
           const level = Math.max(1, Math.min(5, legacy?.level ?? 1));
-          const created = createStationNode(state, this.config, cid, cityId, {
-            level,
-            stationType: 'through',
-            builtMonth: legacy?.builtMonth ?? state.monthIndex,
-          });
+          const created = createStationNode(
+            state,
+            this.config,
+            cid,
+            cityId,
+            {
+              level,
+              stationType: 'through',
+              builtMonth: legacy?.builtMonth ?? state.monthIndex,
+            },
+            this.terrainMap
+          );
           if (!legacy) {
             company.stations[cityId] = { cityId, companyId: cid, level: created.level, builtMonth: created.builtMonth };
           }
@@ -959,8 +1087,19 @@ export class RailEmpireEngine {
               st.offsetX = 0;
               st.offsetY = 0;
             }
+            // Gently snap any station grazing water onto dry land (leaves already-dry relocated stations untouched)
+            const snapped = snapOffsetToLand(city, st.offsetX, st.offsetY, this.terrainMap, maxOffset);
+            st.offsetX = snapped.x;
+            st.offsetY = snapped.y;
             if (!Number.isFinite(st.angle)) {
-              st.angle = computeStationAngleFromTracks(this.config, state.tracks, cid, cityId, { x: st.offsetX, y: st.offsetY });
+              st.angle = computeStationAngleFromTracks(
+                this.config,
+                state.tracks,
+                cid,
+                cityId,
+                { x: st.offsetX, y: st.offsetY },
+                st.stationType
+              );
             }
           }
           // If legacy station record was upgraded higher than existing node, carry level forward without downgrading
@@ -979,7 +1118,14 @@ export class RailEmpireEngine {
         rt.stationIds = rt.cityIds.map((cityId) => {
           const primary = findPrimaryStationInCity(state, rt.companyId, cityId);
           if (primary) return primary.id;
-          const created = createStationNode(state, this.config, rt.companyId, cityId, { level: 1, stationType: 'through' });
+          const created = createStationNode(
+            state,
+            this.config,
+            rt.companyId,
+            cityId,
+            { level: 1, stationType: 'through' },
+            this.terrainMap
+          );
           this.syncCityStationSummary(state, rt.companyId, cityId);
           return created.id;
         });
@@ -990,7 +1136,14 @@ export class RailEmpireEngine {
           if (!cur || cur.companyId !== rt.companyId || cur.cityId !== cityId) {
             const primary =
               findPrimaryStationInCity(state, rt.companyId, cityId) ??
-              createStationNode(state, this.config, rt.companyId, cityId, { level: 1, stationType: 'through' });
+              createStationNode(
+                state,
+                this.config,
+                rt.companyId,
+                cityId,
+                { level: 1, stationType: 'through' },
+                this.terrainMap
+              );
             rt.stationIds[i] = primary.id;
             this.syncCityStationSummary(state, rt.companyId, cityId);
           }
@@ -998,15 +1151,9 @@ export class RailEmpireEngine {
       }
     }
 
-    // Update angle for stations whose angle is still 0 when tracks exist
-    for (const st of nodes) {
-      if (Math.abs(st.angle) < 1e-4) {
-        const computed = computeStationAngleFromTracks(this.config, state.tracks, st.companyId, st.cityId, {
-          x: st.offsetX,
-          y: st.offsetY,
-        });
-        if (Math.abs(computed) > 1e-4) st.angle = computed;
-      }
+    // Recompute station angles from connected route/track geometry so terminus throats & through axes align
+    if (nodes.length > 0) {
+      this.recomputeStationAngles(state);
     }
   }
 
@@ -1123,7 +1270,10 @@ export class RailEmpireEngine {
     }
     const ops = this.config.balance.stationOps;
     const diff = getDifficultyConfig(this.config, state.difficulty);
-    const clamped = clampStationOffset(newOffsetX, newOffsetY, ops.maxOffsetRadius);
+    const city = getCityById(this.config, st.cityId);
+    const clamped = city
+      ? snapOffsetToLand(city, newOffsetX, newOffsetY, this.terrainMap, ops.maxOffsetRadius)
+      : clampStationOffset(newOffsetX, newOffsetY, ops.maxOffsetRadius);
     const distanceUnits = Math.hypot(clamped.x - st.offsetX, clamped.y - st.offsetY);
     if (distanceUnits < 1.5) {
       return {
@@ -1179,26 +1329,25 @@ export class RailEmpireEngine {
   }
 
   private rebuildCompanyCityTrackGeometry(state: GameState, companyId: CompanyId, cityId: string): void {
-    const offsetMap: Record<CompanyId, number> = {
-      player: 0,
-      ironclad: -9,
-      atlas: 9,
-      emerald: 17,
-    };
     const affected = state.tracks.filter(
       (t) => t.companyId === companyId && (t.cityA === cityId || t.cityB === cityId)
     );
+    const touchedCities = new Set<string>([cityId]);
+    for (const seg of affected) {
+      touchedCities.add(seg.cityA);
+      touchedCities.add(seg.cityB);
+    }
+    for (const cid of touchedCities) {
+      this.recomputeStationAngles(state, companyId, cid);
+    }
+
     const touchedIds = new Set<string>();
     for (const seg of affected) {
-      const a = getCityById(this.config, seg.cityA);
-      const b = getCityById(this.config, seg.cityB);
-      if (!a || !b) continue;
-      const basePts = buildSegmentWaypoints(a, b, offsetMap[companyId] ?? 0, this.config.world);
       const stA = this.getStationForTrackEndpoint(state, companyId, seg.cityA, seg.cityB);
       const stB = this.getStationForTrackEndpoint(state, companyId, seg.cityB, seg.cityA);
-      const endA = stA ? getStationWorldPos(this.config, stA) : { x: a.x, y: a.y };
-      const endB = stB ? getStationWorldPos(this.config, stB) : { x: b.x, y: b.y };
-      seg.waypoints = anchorWaypointsToEndpoints(basePts, endA, endB);
+      if (stA && stB) {
+        seg.waypoints = this.getStationWaypointsForLeg(stA, stB, 0);
+      }
       touchedIds.add(seg.id);
     }
 
@@ -1212,25 +1361,18 @@ export class RailEmpireEngine {
             ((t.cityA === tr.currentCityId && t.cityB === tr.targetCityId) ||
               (t.cityA === tr.targetCityId && t.cityB === tr.currentCityId))
         );
-        if (seg && seg.waypoints.length >= 2) {
-          const forward = seg.cityA === tr.currentCityId;
-          const wT = forward ? tr.segmentProgress : 1 - tr.segmentProgress;
-          const pt = pointAlongWaypoints(seg.waypoints, wT);
-          tr.x = pt.x;
-          tr.y = pt.y;
-          tr.angle = forward ? pt.angle : pt.angle + Math.PI;
+        if (seg || tr.currentCityId === cityId || tr.targetCityId === cityId) {
+          this.reprojectTrainToRouteLeg(state, tr, seg);
           continue;
         }
       }
       if (tr.currentCityId === cityId) {
-        const route = tr.routeId ? state.routes.find((r) => r.id === tr.routeId) : undefined;
-        const st =
-          findStationById(state, route?.stationIds?.[tr.stopIndex]) ??
-          findPrimaryStationInCity(state, companyId, cityId);
+        const st = findPrimaryStationInCity(state, companyId, cityId);
         if (st) {
           const pos = getStationWorldPos(this.config, st);
           tr.x = pos.x;
           tr.y = pos.y;
+          tr.angle = st.angle;
         }
       }
     }
@@ -1575,18 +1717,18 @@ export class RailEmpireEngine {
         company.stations[cid] = { cityId: cid, companyId, level: 1, builtMonth: state.monthIndex };
       }
       if (findStationsInCity(state, cid, companyId).length === 0) {
-        createStationNode(state, this.config, companyId, cid, {
-          level: company.stations[cid].level,
-          stationType: 'through',
-          builtMonth: state.monthIndex,
-        });
-      }
-      const stList = findStationsInCity(state, cid, companyId);
-      for (const st of stList) {
-        st.angle = computeStationAngleFromTracks(this.config, state.tracks, companyId, cid, {
-          x: st.offsetX,
-          y: st.offsetY,
-        });
+        createStationNode(
+          state,
+          this.config,
+          companyId,
+          cid,
+          {
+            level: company.stations[cid].level,
+            stationType: 'through',
+            builtMonth: state.monthIndex,
+          },
+          this.terrainMap
+        );
       }
       this.syncCityStationSummary(state, companyId, cid);
     }
@@ -1727,14 +1869,21 @@ export class RailEmpireEngine {
     if (company.cash < cost) return { ok: false, reason: `Need $${cost.toLocaleString()}` };
 
     company.cash -= cost;
-    const node = createStationNode(state, this.config, companyId, cityId, {
-      name: opts.name,
-      stationType,
-      level: 1,
-      offsetX: opts.offsetX,
-      offsetY: opts.offsetY,
-      builtMonth: state.monthIndex,
-    });
+    const node = createStationNode(
+      state,
+      this.config,
+      companyId,
+      cityId,
+      {
+        name: opts.name,
+        stationType,
+        level: 1,
+        offsetX: opts.offsetX,
+        offsetY: opts.offsetY,
+        builtMonth: state.monthIndex,
+      },
+      this.terrainMap
+    );
     this.syncCityStationSummary(state, companyId, cityId);
     const pos = getStationWorldPos(this.config, node);
     if (companyId === 'player') {
@@ -1769,6 +1918,7 @@ export class RailEmpireEngine {
     st.level += 1;
     st.platforms = nextSpec.platforms;
     this.syncCityStationSummary(state, companyId, st.cityId);
+    this.rebuildCompanyCityTrackGeometry(state, companyId, st.cityId);
     const pos = getStationWorldPos(this.config, st);
     if (companyId === 'player') {
       this.notify(
@@ -1810,6 +1960,7 @@ export class RailEmpireEngine {
     if (company.cash < cost) return { ok: false, reason: `Need $${cost.toLocaleString()}` };
     company.cash -= cost;
     st.stationType = targetType;
+    this.rebuildCompanyCityTrackGeometry(state, companyId, st.cityId);
     const pos = getStationWorldPos(this.config, st);
     if (companyId === 'player') {
       const lbl = targetType === 'terminus' ? 'Terminus (trains reverse)' : 'Through (trains continue)';
@@ -1843,10 +1994,6 @@ export class RailEmpireEngine {
     company.cash -= quote.totalCost;
     st.offsetX = quote.clampedOffsetX;
     st.offsetY = quote.clampedOffsetY;
-    st.angle = computeStationAngleFromTracks(this.config, state.tracks, companyId, st.cityId, {
-      x: st.offsetX,
-      y: st.offsetY,
-    });
     st.relocatedCount = (st.relocatedCount ?? 0) + 1;
     this.rebuildCompanyCityTrackGeometry(state, companyId, st.cityId);
 
@@ -1895,6 +2042,7 @@ export class RailEmpireEngine {
       if (tr.routeId === route.id && tr.stopIndex === stopIndex && tr.segmentProgress < 0.02) {
         tr.x = pos.x;
         tr.y = pos.y;
+        tr.angle = target.angle;
       }
     }
     if (companyId === 'player') {
@@ -2213,7 +2361,7 @@ export class RailEmpireEngine {
       }
       const primary =
         findPrimaryStationInCity(state, companyId, cid) ??
-        createStationNode(state, this.config, companyId, cid, { level: 1, stationType: 'through' });
+        createStationNode(state, this.config, companyId, cid, { level: 1, stationType: 'through' }, this.terrainMap);
       this.syncCityStationSummary(state, companyId, cid);
       return primary.id;
     });
@@ -2235,6 +2383,11 @@ export class RailEmpireEngine {
       totalRevenue: 0,
       createdMonth: state.monthIndex,
     });
+
+    // Align station angles & track geometry to the new route's actual station assignments
+    for (const cid of new Set(cityIds)) {
+      this.rebuildCompanyCityTrackGeometry(state, companyId, cid);
+    }
 
     let totalKm = 0;
     for (let i = 0; i < cityIds.length - 1; i++) {
@@ -2304,10 +2457,20 @@ export class RailEmpireEngine {
     const seg = getTrackBetween(state, companyId, tr.currentCityId, tr.targetCityId);
     tr.lineSpeedLimitKmh = seg?.speedLimitKmh ?? 160;
     tr.distanceRemainingKm = seg?.distanceKm ?? 0;
-    const startCity = getCityById(this.config, tr.currentCityId);
-    if (startCity) {
-      tr.x = startCity.x;
-      tr.y = startCity.y;
+    const startSt =
+      findStationById(state, route.stationIds?.[0]) ??
+      findPrimaryStationInCity(state, companyId, tr.currentCityId);
+    if (startSt) {
+      const pos = getStationWorldPos(this.config, startSt);
+      tr.x = pos.x;
+      tr.y = pos.y;
+      tr.angle = startSt.angle;
+    } else {
+      const startCity = getCityById(this.config, tr.currentCityId);
+      if (startCity) {
+        tr.x = startCity.x;
+        tr.y = startCity.y;
+      }
     }
 
     if (companyId === 'player') {
@@ -2712,6 +2875,7 @@ export class RailEmpireEngine {
           const stPos = getStationWorldPos(this.config, arrivedSt);
           tr.x = stPos.x;
           tr.y = stPos.y;
+          tr.angle = arrivedSt.angle;
         } else {
           const arrivedCity = getCityById(this.config, arrivedCityId);
           if (arrivedCity) {
@@ -2739,11 +2903,25 @@ export class RailEmpireEngine {
           Math.max(0.45, 1 - techFx.fuelEfficiencyBonus - staffBonus.fuelEfficiencyBonus);
         this.consumeFuel(state, company, route, fuelPerUnit);
       } else {
-        const wT = forward ? tr.segmentProgress : 1 - tr.segmentProgress;
-        const pt = pointAlongWaypoints(seg.waypoints, wT);
-        tr.x = pt.x;
-        tr.y = pt.y;
-        tr.angle = forward ? pt.angle : pt.angle + Math.PI;
+        const fromSt =
+          findStationById(state, route.stationIds?.[tr.stopIndex]) ??
+          findPrimaryStationInCity(state, tr.companyId, fromCityId);
+        const toSt =
+          findStationById(state, route.stationIds?.[nextIndex]) ??
+          findPrimaryStationInCity(state, tr.companyId, toCityId);
+        if (fromSt && toSt) {
+          const legPts = this.getStationWaypointsForLeg(fromSt, toSt, 0);
+          const pt = pointAlongWaypoints(legPts, Math.max(0, Math.min(1, tr.segmentProgress)));
+          tr.x = pt.x;
+          tr.y = pt.y;
+          tr.angle = pt.angle;
+        } else {
+          const wT = forward ? tr.segmentProgress : 1 - tr.segmentProgress;
+          const pt = pointAlongWaypoints(seg.waypoints, wT);
+          tr.x = pt.x;
+          tr.y = pt.y;
+          tr.angle = forward ? pt.angle : pt.angle + Math.PI;
+        }
       }
 
       if (tr.dwellTimer <= 0 && tr.passengerCount === 0 && tr.segmentProgress < 0.02) {

@@ -211,7 +211,7 @@
     "terminusReverseExtraMinutes": 3.5,
     "maxStationsPerCityPerCompany": 4,
     "detailZoomThreshold": 1.35,
-    "maxOffsetRadius": 28
+    "maxOffsetRadius": 38
   },
   "staffRoles": {
     "engineer": {

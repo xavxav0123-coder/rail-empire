@@ -14,7 +14,11 @@ import type {
 import type { RailEmpireEngine } from '../sim/engine.ts';
 import { getCityById, getRivalConfig, getTrainConfig } from '../sim/config.ts';
 import { getTrackBetween } from '../sim/graph.ts';
-import { anchorWaypointsToEndpoints, getStationWorldPos } from '../sim/stations.ts';
+import {
+  getStationCanonicalMetrics,
+  getStationVisualScale,
+  getStationWorldPos,
+} from '../sim/stations.ts';
 
 export interface WorldSceneCallbacks {
   onCityClick: (cityId: string) => void;
@@ -103,6 +107,7 @@ export class WorldScene extends Phaser.Scene {
   private renderedTrainHitPts: Array<{ trainId: string; x: number; y: number; r: number }> = [];
   // Hit circles for zoomed-in individual stations
   private renderedStationHitPts: Array<{ stationId: string; cityId: string; x: number; y: number; r: number }> = [];
+  private placedCityLabelRects: Array<{ l: number; r: number; t: number; b: number }> = [];
 
   // Pointer & touch gesture tracking
   private isDragging = false;
@@ -165,6 +170,8 @@ export class WorldScene extends Phaser.Scene {
     this.weatherGraphics = this.add.graphics().setDepth(35);
     this.dayNightGraphics = this.add.graphics().setDepth(38);
 
+    const textRes = this.getTextResolution();
+
     // Subtle neighboring country labels
     for (const nb of world.neighbors ?? []) {
       const lbl = this.add
@@ -174,6 +181,7 @@ export class WorldScene extends Phaser.Scene {
           color: '#5A615B',
           fontStyle: 'bold',
           letterSpacing: 4,
+          resolution: textRes,
         })
         .setOrigin(0.5)
         .setAlpha(0.45)
@@ -190,6 +198,7 @@ export class WorldScene extends Phaser.Scene {
           color: '#3B2D1F',
           fontStyle: 'bold',
           letterSpacing: cont.isInternational ? 2.5 : 1.5,
+          resolution: textRes,
         })
         .setOrigin(0.5)
         .setAlpha(0.28)
@@ -207,6 +216,7 @@ export class WorldScene extends Phaser.Scene {
           color: '#2B1D0E',
           backgroundColor: 'rgba(248, 240, 220, 0.86)',
           padding: { x: 4, y: 1 },
+          resolution: textRes,
         })
         .setOrigin(0.5, 0)
         .setDepth(22);
@@ -222,6 +232,7 @@ export class WorldScene extends Phaser.Scene {
         color: '#FFF8E7',
         backgroundColor: 'rgba(24, 30, 40, 0.90)',
         padding: { x: 6, y: 2 },
+        resolution: textRes,
       })
       .setOrigin(0.5, 1)
       .setDepth(42)
@@ -332,6 +343,11 @@ export class WorldScene extends Phaser.Scene {
     }
   }
 
+  private getTextResolution(): number {
+    if (typeof window === 'undefined') return 2;
+    return Math.min(3, Math.max(2, window.devicePixelRatio || 2));
+  }
+
   private spawnPopup(x: number, y: number, text: string, color: string): void {
     if (this.popups.length > 26) {
       const old = this.popups.shift();
@@ -345,6 +361,7 @@ export class WorldScene extends Phaser.Scene {
         color,
         stroke: '#2B1D0E',
         strokeThickness: 3,
+        resolution: this.getTextResolution(),
       })
       .setOrigin(0.5)
       .setDepth(45);
@@ -1107,6 +1124,31 @@ export class WorldScene extends Phaser.Scene {
     return cached;
   }
 
+  private getLegSpline(
+    stA: DetailedStation,
+    stB: DetailedStation,
+    laneOffset: number
+  ): CachedSpline {
+    // Canonical order ensures outbound and return trains share the exact same cached spline
+    const flip = stA.cityId <= stB.cityId;
+    const s0 = flip ? stA : stB;
+    const s1 = flip ? stB : stA;
+    const key = `leg|${s0.id}|${s1.id}|${s0.offsetX.toFixed(1)},${s0.offsetY.toFixed(1)},${s0.angle.toFixed(3)},${s0.stationType},${s0.level}|${s1.offsetX.toFixed(1)},${s1.offsetY.toFixed(1)},${s1.angle.toFixed(3)},${s1.stationType},${s1.level}|${Math.round(laneOffset * 10)}`;
+    let cached = this.splineCache.get(key);
+    if (cached) return cached;
+    const pts = this.engine.getStationWaypointsForLeg(s0, s1, laneOffset);
+    const cumLen: number[] = [0];
+    let total = 0;
+    for (let i = 1; i < pts.length; i++) {
+      total += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+      cumLen.push(total);
+    }
+    cached = { pts, cumLen, totalLen: Math.max(1, total) };
+    if (this.splineCache.size > 2400) this.splineCache.clear();
+    this.splineCache.set(key, cached);
+    return cached;
+  }
+
   private sampleSplineAtDist(
     spline: CachedSpline,
     dist: number
@@ -1278,11 +1320,44 @@ export class WorldScene extends Phaser.Scene {
     }
   }
 
+  private getTrackStationPairs(state: GameState, seg: TrackSegment): Array<{ stA: DetailedStation; stB: DetailedStation }> {
+    const pairs: Array<{ stA: DetailedStation; stB: DetailedStation }> = [];
+    const seen = new Set<string>();
+    for (const rt of state.routes) {
+      if (rt.companyId !== seg.companyId || !rt.stationIds || rt.stationIds.length !== rt.cityIds.length) continue;
+      for (let i = 0; i < rt.cityIds.length; i++) {
+        const isWrap = rt.loop && i === rt.cityIds.length - 1;
+        if (i === rt.cityIds.length - 1 && !isWrap) continue;
+        const j = (i + 1) % rt.cityIds.length;
+        const cA = rt.cityIds[i];
+        const cB = rt.cityIds[j];
+        const matchesForward = cA === seg.cityA && cB === seg.cityB;
+        const matchesReverse = cA === seg.cityB && cB === seg.cityA;
+        if (!matchesForward && !matchesReverse) continue;
+        const sA = this.engine.getStationById(state, rt.stationIds[matchesForward ? i : j]);
+        const sB = this.engine.getStationById(state, rt.stationIds[matchesForward ? j : i]);
+        if (!sA || !sB) continue;
+        const key = `${sA.id}|${sB.id}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          pairs.push({ stA: sA, stB: sB });
+        }
+      }
+    }
+    if (pairs.length > 0) return pairs;
+    const stA = this.engine.getStationForTrackEndpoint(state, seg.companyId, seg.cityA, seg.cityB);
+    const stB = this.engine.getStationForTrackEndpoint(state, seg.companyId, seg.cityB, seg.cityA);
+    if (stA && stB) return [{ stA, stB }];
+    return [];
+  }
+
   private renderTracks(state: GameState, view: WorldSceneViewState): void {
     const g = this.trackGraphics;
     g.clear();
     const zoom = this.cameras.main.zoom;
-    const baseWidth = Phaser.Math.Clamp(3.8 / Math.pow(zoom, 0.2), 2.6, 5.4);
+    // Zoom-adaptive width: bold when zoomed out, crisp and slim alongside platforms when zoomed in
+    const baseWidth = Phaser.Math.Clamp(3.6 / Math.pow(zoom, 0.34), 1.65, 5.2);
+    const dashScale = Phaser.Math.Clamp(1 / Math.pow(zoom, 0.25), 0.58, 1.0);
 
     // Draw rival networks FIRST (underneath, thinner, partly transparent), then player bold on top!
     const orderedTracks = [...state.tracks]
@@ -1302,133 +1377,140 @@ export class WorldScene extends Phaser.Scene {
       const isLgv = seg.lineClass === 'lgv_320' || isLgv580;
       const isIc = seg.lineClass === 'intercity_200';
       const laneOffset = this.getCorridorLaneOffset(state, view, seg, zoom);
-      const pts = this.buildOffsetWaypoints(seg, laneOffset);
+      const stationPairs = this.getTrackStationPairs(state, seg);
+      const polylines =
+        stationPairs.length > 0
+          ? stationPairs.map(({ stA, stB }) => this.getLegSpline(stA, stB, laneOffset).pts)
+          : [this.buildOffsetWaypoints(seg, laneOffset)];
 
-      if (isPlayer) {
-        if (isNonElec) {
-          // Non-electrified 120 km/h track: subtle thin ballast bed + bold dashed timber/bronze dashes
-          g.lineStyle(Math.max(1.2, baseWidth * 0.48), 0x5c4a38, 0.36);
-          this.drawSolidPolyline(g, pts);
-          g.lineStyle(baseWidth + 2.0 + (seg.hasSeaCrossing ? 2.5 : 0), 0x2b1d0e, 0.88);
-          this.drawDashedPolyline(g, pts, 9, 7);
-        } else {
-          // Dark guideway/ballast casing (widest for 620 MGV purple maglev guideway and 580 LGV!)
-          const casingExtra = isMgv ? 7.6 : isLgv580 ? 6.6 : isLgv ? 4.4 : isIc ? 3.4 : 2.6;
-          g.lineStyle(
-            baseWidth + casingExtra + (seg.hasSeaCrossing ? 2.5 : 0),
-            isMgv ? 0x2e1065 : isLgv ? 0x1a0e12 : 0x2b1d0e,
-            0.96
-          );
-          this.drawSolidPolyline(g, pts);
-        }
+      for (const pts of polylines) {
+        if (isPlayer) {
+          if (isNonElec) {
+            // Non-electrified 120 km/h track: subtle thin ballast bed + bold dashed timber/bronze dashes
+            g.lineStyle(Math.max(1.0, baseWidth * 0.48), 0x5c4a38, 0.36);
+            this.drawSolidPolyline(g, pts);
+            g.lineStyle(baseWidth + 1.4 * dashScale + (seg.hasSeaCrossing ? 1.8 : 0), 0x2b1d0e, 0.88);
+            this.drawDashedPolyline(g, pts, 9 * dashScale, 7 * dashScale);
+          } else {
+            // Dark guideway/ballast casing (widest for 620 MGV purple maglev guideway and 580 LGV!)
+            const casingExtra = (isMgv ? 6.0 : isLgv580 ? 5.2 : isLgv ? 3.5 : isIc ? 2.7 : 2.1) * dashScale;
+            g.lineStyle(
+              baseWidth + casingExtra + (seg.hasSeaCrossing ? 1.8 : 0),
+              isMgv ? 0x2e1065 : isLgv ? 0x1a0e12 : 0x2b1d0e,
+              0.94
+            );
+            this.drawSolidPolyline(g, pts);
+          }
 
-        // Bridge girders / subsea tunnel piers
-        if (seg.hasBridge && !seg.hasSeaCrossing) {
-          g.lineStyle(baseWidth + (isMgv ? 8.8 : isLgv580 ? 7.8 : 5.8), isMgv ? 0xc4b5fd : 0xd8c39b, 0.58);
-          this.drawDashedPolyline(g, pts, 5, 11);
-        } else if (seg.hasSeaCrossing) {
-          g.lineStyle(baseWidth + (isMgv ? 9.2 : isLgv580 ? 8.2 : 6.4), 0x7fd4ec, 0.62);
-          this.drawDashedPolyline(g, pts, 6, 7);
-        }
+          // Bridge girders / subsea tunnel piers
+          if (seg.hasBridge && !seg.hasSeaCrossing) {
+            g.lineStyle(baseWidth + (isMgv ? 7.2 : isLgv580 ? 6.4 : 4.8) * dashScale, isMgv ? 0xc4b5fd : 0xd8c39b, 0.56);
+            this.drawDashedPolyline(g, pts, 5 * dashScale, 11 * dashScale);
+          } else if (seg.hasSeaCrossing) {
+            g.lineStyle(baseWidth + (isMgv ? 7.6 : isLgv580 ? 6.8 : 5.2) * dashScale, 0x7fd4ec, 0.62);
+            this.drawDashedPolyline(g, pts, 6 * dashScale, 7 * dashScale);
+          }
 
-        if (isNonElec) {
-          g.lineStyle(Math.max(2.0, baseWidth * 0.78), 0x9c7b52, 0.98);
-          this.drawDashedPolyline(g, pts, 8, 8);
-          g.lineStyle(1.1, 0xf2e4c8, 0.72);
-          this.drawDashedPolyline(g, pts, 3, 13);
-        } else if (isMgv) {
-          // 620 MGV Maglev Guideway: thick vivid PURPLE line with gleaming WHITE center!
-          g.lineStyle(baseWidth + 4.4, 0x6d28d9, 1.0);
-          this.drawSolidPolyline(g, pts);
-          g.lineStyle(baseWidth + 2.4, 0x8b5cf6, 1.0);
-          this.drawSolidPolyline(g, pts);
-          g.lineStyle(Math.max(1.9, baseWidth * 0.54), 0xffffff, 1.0);
-          this.drawSolidPolyline(g, pts);
-        } else if (isLgv580) {
-          // 580 LGV Record Line: LGV DOUBLE PARALLEL RED LINES with gleaming GOLD center line!
-          const redSep = Math.max(2.3, baseWidth * 0.72);
-          const redW = Math.max(1.75, baseWidth * 0.52);
-          g.lineStyle(redW, 0xd9142a, 1.0);
-          this.drawParallelOffsets(g, pts, redSep);
-          // Gleaming gold center line between the two parallel red LGV rails
-          g.lineStyle(Math.max(1.6, baseWidth * 0.44), 0xffd700, 1.0);
-          this.drawSolidPolyline(g, pts);
-          g.lineStyle(0.85, 0xfff8c4, 0.85);
-          this.drawSolidPolyline(g, pts);
-        } else if (isLgv) {
-          // Dedicated High-Speed LGV 320: vivid double red rails with warm cream gap
-          const redSep = Math.max(1.85, baseWidth * 0.52);
-          const redW = Math.max(1.6, baseWidth * 0.48);
-          g.lineStyle(redW + 1.1, 0xc41e3a, 1);
-          this.drawParallelOffsets(g, pts, redSep);
-          g.lineStyle(Math.max(1.1, baseWidth * 0.3), 0xffe066, 0.92);
-          this.drawSolidPolyline(g, pts);
-          g.lineStyle(0.95, 0xffffff, 0.72);
-          this.drawDashedPolyline(g, pts, 6, 10);
-        } else if (isIc) {
-          // InterCity 200: steel-blue twin corridor
-          g.lineStyle(baseWidth + 0.5, 0x0072b2, 1);
-          this.drawSolidPolyline(g, pts);
-          g.lineStyle(Math.max(1.1, baseWidth * 0.3), 0xbde8ff, 0.9);
-          this.drawDashedPolyline(g, pts, 8, 6);
+          if (isNonElec) {
+            g.lineStyle(Math.max(1.3, baseWidth * 0.76), 0x9c7b52, 0.98);
+            this.drawDashedPolyline(g, pts, 8 * dashScale, 8 * dashScale);
+            g.lineStyle(Math.max(0.65, baseWidth * 0.28), 0xf2e4c8, 0.72);
+            this.drawDashedPolyline(g, pts, 3 * dashScale, 13 * dashScale);
+          } else if (isMgv) {
+            // 620 MGV Maglev Guideway: thick vivid PURPLE line with gleaming WHITE center!
+            g.lineStyle(baseWidth + 3.4 * dashScale, 0x6d28d9, 1.0);
+            this.drawSolidPolyline(g, pts);
+            g.lineStyle(baseWidth + 1.8 * dashScale, 0x8b5cf6, 1.0);
+            this.drawSolidPolyline(g, pts);
+            g.lineStyle(Math.max(1.0, baseWidth * 0.52), 0xffffff, 1.0);
+            this.drawSolidPolyline(g, pts);
+          } else if (isLgv580) {
+            // 580 LGV Record Line: LGV DOUBLE PARALLEL RED LINES with gleaming GOLD center line!
+            const redSep = Math.max(1.25, baseWidth * 0.7);
+            const redW = Math.max(0.95, baseWidth * 0.5);
+            g.lineStyle(redW, 0xd9142a, 1.0);
+            this.drawParallelOffsets(g, pts, redSep);
+            // Gleaming gold center line between the two parallel red LGV rails
+            g.lineStyle(Math.max(0.85, baseWidth * 0.42), 0xffd700, 1.0);
+            this.drawSolidPolyline(g, pts);
+            g.lineStyle(Math.max(0.5, baseWidth * 0.2), 0xfff8c4, 0.85);
+            this.drawSolidPolyline(g, pts);
+          } else if (isLgv) {
+            // Dedicated High-Speed LGV 320: vivid double red rails with warm cream gap
+            const redSep = Math.max(1.05, baseWidth * 0.52);
+            const redW = Math.max(0.9, baseWidth * 0.46);
+            g.lineStyle(redW + 0.7 * dashScale, 0xc41e3a, 1);
+            this.drawParallelOffsets(g, pts, redSep);
+            g.lineStyle(Math.max(0.65, baseWidth * 0.28), 0xffe066, 0.92);
+            this.drawSolidPolyline(g, pts);
+            g.lineStyle(Math.max(0.5, baseWidth * 0.22), 0xffffff, 0.72);
+            this.drawDashedPolyline(g, pts, 6 * dashScale, 10 * dashScale);
+          } else if (isIc) {
+            // InterCity 200: steel-blue twin corridor
+            g.lineStyle(baseWidth + 0.35 * dashScale, 0x0072b2, 1);
+            this.drawSolidPolyline(g, pts);
+            g.lineStyle(Math.max(0.65, baseWidth * 0.28), 0xbde8ff, 0.9);
+            this.drawDashedPolyline(g, pts, 8 * dashScale, 6 * dashScale);
+          } else {
+            // Classic Electrified 160: warm amber with cream sleepers
+            g.lineStyle(baseWidth, companyCol, 1);
+            this.drawSolidPolyline(g, pts);
+            g.lineStyle(Math.max(0.65, baseWidth * 0.28), 0xf6e9ce, 0.74);
+            this.drawDashedPolyline(g, pts, 3 * dashScale, 7 * dashScale);
+          }
         } else {
-          // Classic Electrified 160: warm amber with cream sleepers
-          g.lineStyle(baseWidth, companyCol, 1);
-          this.drawSolidPolyline(g, pts);
-          g.lineStyle(1.1, 0xf6e9ce, 0.74);
-          this.drawDashedPolyline(g, pts, 3, 7);
-        }
-      } else {
-        // Rival networks: thinner, partly transparent, distinct teal/pink/brown colors underneath player
-        const rival = getRivalConfig(this.configBundle, seg.companyId);
-        const rWidth = Math.max(1.7, baseWidth * (isMgv ? 0.92 : isLgv ? 0.74 : 0.6));
-        g.lineStyle(rWidth + 1.4, isMgv ? 0x2e1065 : 0x1b1510, isMgv ? 0.45 : 0.28);
-        if (isNonElec) {
-          this.drawDashedPolyline(g, pts, 7, 7);
-        } else {
-          this.drawSolidPolyline(g, pts);
-        }
+          // Rival networks: thinner, partly transparent, distinct teal/pink/brown colors underneath player
+          const rival = getRivalConfig(this.configBundle, seg.companyId);
+          const rWidth = Math.max(1.1, baseWidth * (isMgv ? 0.88 : isLgv ? 0.7 : 0.56));
+          g.lineStyle(rWidth + 0.95 * dashScale, isMgv ? 0x2e1065 : 0x1b1510, isMgv ? 0.45 : 0.28);
+          if (isNonElec) {
+            this.drawDashedPolyline(g, pts, 7 * dashScale, 7 * dashScale);
+          } else {
+            this.drawSolidPolyline(g, pts);
+          }
 
-        g.lineStyle(rWidth, isMgv ? 0x7c3aed : companyCol, isMgv ? 0.8 : isLgv ? 0.72 : 0.58);
-        if (isNonElec) {
-          this.drawDashedPolyline(g, pts, 6, 6);
-        } else if (isMgv) {
-          // Rival 620 MGV: thinner semi-transparent purple guideway with soft white center
-          this.drawSolidPolyline(g, pts);
-          g.lineStyle(Math.max(1.0, rWidth * 0.38), 0xffffff, 0.78);
-          this.drawSolidPolyline(g, pts);
-        } else if (rival?.lineStyle === 'dotted' && !isLgv) {
-          this.drawSolidPolyline(g, pts);
-          g.lineStyle(Math.max(0.9, rWidth * 0.45), 0xfff8ea, 0.45);
-          this.drawDashedPolyline(g, pts, 3, 5);
-        } else if (isLgv580) {
-          g.lineStyle(Math.max(1.1, rWidth * 0.5), 0xd9142a, 0.72);
-          this.drawParallelOffsets(g, pts, Math.max(1.5, rWidth * 0.55));
-          g.lineStyle(Math.max(0.9, rWidth * 0.36), 0xffd700, 0.8);
-          this.drawSolidPolyline(g, pts);
-        } else if (isLgv) {
-          this.drawSolidPolyline(g, pts);
-          g.lineStyle(Math.max(0.8, rWidth * 0.32), 0xffffff, 0.55);
-          this.drawSolidPolyline(g, pts);
-        } else {
-          this.drawSolidPolyline(g, pts);
-          if (rival?.lineStyle === 'dashed') {
-            g.lineStyle(Math.max(0.8, rWidth * 0.36), 0xfff8ea, 0.4);
-            this.drawDashedPolyline(g, pts, 6, 5);
+          g.lineStyle(rWidth, isMgv ? 0x7c3aed : companyCol, isMgv ? 0.8 : isLgv ? 0.72 : 0.58);
+          if (isNonElec) {
+            this.drawDashedPolyline(g, pts, 6 * dashScale, 6 * dashScale);
+          } else if (isMgv) {
+            // Rival 620 MGV: thinner semi-transparent purple guideway with soft white center
+            this.drawSolidPolyline(g, pts);
+            g.lineStyle(Math.max(0.65, rWidth * 0.36), 0xffffff, 0.78);
+            this.drawSolidPolyline(g, pts);
+          } else if (rival?.lineStyle === 'dotted' && !isLgv) {
+            this.drawSolidPolyline(g, pts);
+            g.lineStyle(Math.max(0.55, rWidth * 0.42), 0xfff8ea, 0.45);
+            this.drawDashedPolyline(g, pts, 3 * dashScale, 5 * dashScale);
+          } else if (isLgv580) {
+            g.lineStyle(Math.max(0.75, rWidth * 0.48), 0xd9142a, 0.72);
+            this.drawParallelOffsets(g, pts, Math.max(0.95, rWidth * 0.54));
+            g.lineStyle(Math.max(0.6, rWidth * 0.35), 0xffd700, 0.8);
+            this.drawSolidPolyline(g, pts);
+          } else if (isLgv) {
+            this.drawSolidPolyline(g, pts);
+            g.lineStyle(Math.max(0.55, rWidth * 0.3), 0xffffff, 0.55);
+            this.drawSolidPolyline(g, pts);
+          } else {
+            this.drawSolidPolyline(g, pts);
+            if (rival?.lineStyle === 'dashed') {
+              g.lineStyle(Math.max(0.55, rWidth * 0.34), 0xfff8ea, 0.4);
+              this.drawDashedPolyline(g, pts, 6 * dashScale, 5 * dashScale);
+            }
           }
         }
-      }
 
-      // Tunnel portal markers at mountain midpoints
-      if (seg.hasTunnel && pts.length >= 4) {
-        const pStart = pts[Math.floor(pts.length * 0.35)];
-        const pEnd = pts[Math.floor(pts.length * 0.65)];
-        g.fillStyle(0x2b1d0e, isPlayer ? 0.92 : 0.55);
-        g.fillCircle(pStart.x, pStart.y, isPlayer ? 4 : 3);
-        g.fillCircle(pEnd.x, pEnd.y, isPlayer ? 4 : 3);
-        g.lineStyle(1.2, isPlayer ? 0xf6e9ce : companyCol, isPlayer ? 0.88 : 0.6);
-        g.strokeCircle(pStart.x, pStart.y, isPlayer ? 4 : 3);
-        g.strokeCircle(pEnd.x, pEnd.y, isPlayer ? 4 : 3);
+        // Tunnel portal markers at mountain midpoints
+        if (seg.hasTunnel && pts.length >= 4) {
+          const pStart = pts[Math.floor(pts.length * 0.35)];
+          const pEnd = pts[Math.floor(pts.length * 0.65)];
+          const mR = Math.max(2.0, (isPlayer ? 3.8 : 2.8) * dashScale);
+          g.fillStyle(0x2b1d0e, isPlayer ? 0.92 : 0.55);
+          g.fillCircle(pStart.x, pStart.y, mR);
+          g.fillCircle(pEnd.x, pEnd.y, mR);
+          g.lineStyle(Math.max(0.7, 1.1 * dashScale), isPlayer ? 0xf6e9ce : companyCol, isPlayer ? 0.88 : 0.6);
+          g.strokeCircle(pStart.x, pStart.y, mR);
+          g.strokeCircle(pEnd.x, pEnd.y, mR);
+        }
       }
     }
   }
@@ -1496,6 +1578,7 @@ export class WorldScene extends Phaser.Scene {
       locked: boolean;
       screenX: number;
       screenY: number;
+      originY: number;
       scale: number;
     }> = [];
 
@@ -1602,12 +1685,32 @@ export class WorldScene extends Phaser.Scene {
         continue;
       }
 
-      // Position city title gently above zoomed-in station yards so station labels sit cleanly beneath
-      const labelOffsetY = hideDotForDetail ? -34 : 11;
-      label.setPosition(city.x, city.y + labelOffsetY);
+      // Position city title cleanly above ALL visible stations in this city at detail zoom (never covering headhouses!)
+      let labelX = city.x;
+      let labelY = city.y + 11;
+      let originY = 0;
+      if (hideDotForDetail && cityDetailedStations.length > 0) {
+        const vScale = getStationVisualScale(zoom);
+        let minTopY = Infinity;
+        let sumX = 0;
+        for (const n of cityDetailedStations) {
+          const p = getStationWorldPos(this.configBundle, n);
+          const m = getStationCanonicalMetrics(n);
+          const rotExtentY =
+            Math.abs(Math.sin(n.angle)) * (m.halfL + 1.8) * vScale +
+            Math.abs(Math.cos(n.angle)) * (m.halfW + 1.5) * vScale;
+          minTopY = Math.min(minTopY, p.y - rotExtentY);
+          sumX += p.x;
+        }
+        labelX = sumX / cityDetailedStations.length;
+        labelY = minTopY - 4.5 / Math.max(1, zoom * 0.6);
+        originY = 1;
+      }
+      label.setOrigin(0.5, originY);
+      label.setPosition(labelX, labelY);
 
-      const sx = (city.x - midX) * zoom + vw * 0.5;
-      const sy = (city.y + labelOffsetY - midY) * zoom + vh * 0.5;
+      const sx = (labelX - midX) * zoom + vw * 0.5;
+      const sy = (labelY - midY) * zoom + vh * 0.5;
       if (sx < -120 || sx > vw + 120 || sy < -60 || sy > vh + 60) {
         label.setVisible(false);
         continue;
@@ -1630,6 +1733,7 @@ export class WorldScene extends Phaser.Scene {
         locked: !isRegionOpen,
         screenX: sx,
         screenY: sy,
+        originY,
         scale: Phaser.Math.Clamp(1 / Math.pow(zoom, 0.48), 0.56, 1.62),
       });
     }
@@ -1645,8 +1749,8 @@ export class WorldScene extends Phaser.Scene {
       const boxH = c.label.height * c.scale * zoom + padY * 2;
       const l = c.screenX - boxW * 0.5;
       const r = c.screenX + boxW * 0.5;
-      const t = c.screenY - padY;
-      const b = c.screenY + boxH - padY;
+      const t = c.originY === 1 ? c.screenY - boxH + padY : c.screenY - padY;
+      const b = c.originY === 1 ? c.screenY + padY : c.screenY + boxH - padY;
 
       let collides = false;
       if (!c.force) {
@@ -1667,6 +1771,7 @@ export class WorldScene extends Phaser.Scene {
         placed.push({ l, r, t, b });
       }
     }
+    this.placedCityLabelRects = placed;
 
     for (const rl of this.regionLabels) {
       const isOpen = unlockedCache.get(rl.id) ?? true;
@@ -1725,82 +1830,60 @@ export class WorldScene extends Phaser.Scene {
       return sx >= -160 && sx <= vw + 160 && sy >= -120 && sy <= vh + 120;
     });
 
-    // Subtle parchment urban district backdrop under cities that contain visible stations
-    const seenCities = new Set<string>();
-    for (const st of visibleStations) {
-      if (seenCities.has(st.cityId)) continue;
-      seenCities.add(st.cityId);
-      const city = getCityById(this.configBundle, st.cityId);
-      if (!city) continue;
-      const inCity = visibleStations.filter((n) => n.cityId === city.id);
-      const ringR = Math.max(18, inCity.reduce((m, n) => Math.max(m, Math.hypot(n.offsetX, n.offsetY) + 12), 18));
-      g.fillStyle(0xd9c7a3, 0.22 * alpha);
-      g.fillCircle(city.x, city.y, ringR);
-      g.lineStyle(0.9, 0x7c5a37, 0.22 * alpha);
-      g.strokeCircle(city.x, city.y, ringR);
+    // Draw faint urban district halo ONLY for the currently selected or relocating city
+    const focusCityId = relocating?.cityId ?? view.selectedCityId;
+    if (focusCityId) {
+      const city = getCityById(this.configBundle, focusCityId);
+      const inCity = visibleStations.filter((n) => n.cityId === focusCityId);
+      if (city && inCity.length > 0 && !relocating) {
+        const ringR = Math.max(
+          18,
+          inCity.reduce((m, n) => Math.max(m, Math.hypot(n.offsetX, n.offsetY) + 12), 18)
+        );
+        g.fillStyle(0xd9c7a3, 0.08 * alpha);
+        g.fillCircle(city.x, city.y, ringR);
+        g.lineStyle(0.8, 0x7c5a37, 0.14 * alpha);
+        g.strokeCircle(city.x, city.y, ringR);
+      }
     }
+
+    const vScale = getStationVisualScale(zoom);
 
     // Draw relocation radius ring & reconnected ghost tracks BEFORE station shapes
     if (relocating) {
       const city = getCityById(this.configBundle, relocating.cityId);
       if (city) {
         const maxR = this.configBundle.balance.stationOps.maxOffsetRadius;
-        g.fillStyle(0x5be39d, 0.12);
+        g.fillStyle(0x5be39d, 0.1);
         g.fillCircle(city.x, city.y, maxR);
-        g.lineStyle(1.8, 0x1b5e3c, 0.85);
+        g.lineStyle(1.6, 0x1b5e3c, 0.78);
         g.strokeCircle(city.x, city.y, maxR);
 
         if (view.relocatePreviewOffset) {
           const px = city.x + view.relocatePreviewOffset.x;
           const py = city.y + view.relocatePreviewOffset.y;
-          // Dashed preview lines reconnecting every company track touching this city
-          const connTracks = state.tracks.filter(
-            (t) => t.companyId === relocating.companyId && (t.cityA === city.id || t.cityB === city.id)
-          );
-          g.lineStyle(2.0, 0x059669, 0.92);
-          for (const seg of connTracks) {
-            const otherId = seg.cityA === city.id ? seg.cityB : seg.cityA;
-            const otherCity = getCityById(this.configBundle, otherId);
-            if (!otherCity) continue;
-            const midPt = seg.waypoints.length >= 3
-              ? seg.waypoints[seg.cityA === city.id ? Math.min(2, seg.waypoints.length - 1) : Math.max(0, seg.waypoints.length - 3)]
-              : otherCity;
-            this.drawDashedPolyline(g, [{ x: px, y: py }, { x: midPt.x, y: midPt.y }], 4, 3);
-          }
-          // Ghost station blueprint at candidate offset
-          this.drawStationFootprint(g, {
+          const ghostSt: DetailedStation = {
             ...relocating,
             offsetX: view.relocatePreviewOffset.x,
             offsetY: view.relocatePreviewOffset.y,
-          }, px, py, 0x10b981, 0.65, true, false);
-        }
-      }
-    }
-
-    // Draw local curved approach/throat spurs from city tracks into every extra/offset station
-    for (const st of visibleStations) {
-      const pos = getStationWorldPos(this.configBundle, st);
-      const companyCol = this.hexToInt(this.getCompanyColor(st.companyId));
-      const companyTracks = state.tracks.filter(
-        (t) => t.companyId === st.companyId && (t.cityA === st.cityId || t.cityB === st.cityId)
-      );
-      for (const seg of companyTracks) {
-        if (seg.waypoints.length < 2) continue;
-        const startIsHere = seg.cityA === st.cityId;
-        const endPt = startIsHere ? seg.waypoints[0] : seg.waypoints[seg.waypoints.length - 1];
-        const dist = Math.hypot(endPt.x - pos.x, endPt.y - pos.y);
-        if (dist > 1.2) {
-          const anchorIdx = startIsHere ? Math.min(2, seg.waypoints.length - 1) : Math.max(0, seg.waypoints.length - 3);
-          const midPt = seg.waypoints[anchorIdx];
-          const spurPts = anchorWaypointsToEndpoints(
-            [pos, { x: (pos.x + midPt.x) * 0.5, y: (pos.y + midPt.y) * 0.5 }, midPt],
-            pos,
-            midPt
-          );
-          g.lineStyle(2.6, 0x2b1d0e, 0.72 * alpha);
-          this.drawSolidPolyline(g, spurPts);
-          g.lineStyle(1.3, companyCol, 0.9 * alpha);
-          this.drawSolidPolyline(g, spurPts);
+          };
+          // Dashed preview curves connecting only tracks anchored to this station via exact portals
+          const connTracks = state.tracks.filter((t) => {
+            if (t.companyId !== relocating.companyId) return false;
+            if (t.cityA !== city.id && t.cityB !== city.id) return false;
+            const otherId = t.cityA === city.id ? t.cityB : t.cityA;
+            return this.engine.getStationForTrackEndpoint(state, relocating.companyId, city.id, otherId)?.id === relocating.id;
+          });
+          g.lineStyle(Math.max(1.2, 2.0 * vScale), 0x059669, 0.9);
+          for (const seg of connTracks) {
+            const otherId = seg.cityA === city.id ? seg.cityB : seg.cityA;
+            const otherSt = this.engine.getStationForTrackEndpoint(state, relocating.companyId, otherId, city.id);
+            if (!otherSt) continue;
+            const previewPts = this.engine.getStationWaypointsForLeg(ghostSt, otherSt, 0);
+            this.drawDashedPolyline(g, previewPts, 4, 3);
+          }
+          // Ghost station blueprint at candidate offset
+          this.drawStationFootprint(g, ghostSt, px, py, 0x10b981, 0.68, true, false, vScale);
         }
       }
     }
@@ -1812,7 +1895,7 @@ export class WorldScene extends Phaser.Scene {
       return a.id.localeCompare(b.id);
     });
 
-    const labelScale = Phaser.Math.Clamp(0.88 / Math.pow(zoom, 0.56), 0.34, 0.86);
+    const labelScale = Phaser.Math.Clamp(0.84 / Math.pow(zoom, 0.58), 0.3, 0.8);
     const labelJobs: Array<{
       st: DetailedStation;
       pos: Point2D;
@@ -1823,14 +1906,16 @@ export class WorldScene extends Phaser.Scene {
       yOff: number;
     }> = [];
 
+    const textRes = this.getTextResolution();
     for (const st of ordered) {
       const pos = getStationWorldPos(this.configBundle, st);
       const companyCol = this.hexToInt(this.getCompanyColor(st.companyId));
       const isSelected = view.selectedStationId === st.id || view.relocatingStationId === st.id;
       const isPlayer = st.companyId === 'player';
 
-      this.drawStationFootprint(g, st, pos.x, pos.y, companyCol, alpha, false, isSelected);
-      const hitR = Math.max(9, 10 + st.level * 1.1);
+      this.drawStationFootprint(g, st, pos.x, pos.y, companyCol, alpha, false, isSelected, vScale);
+      const metrics = getStationCanonicalMetrics(st);
+      const hitR = Math.max(7, (metrics.halfL * 0.85 + metrics.halfW) * vScale);
       this.renderedStationHitPts.push({ stationId: st.id, cityId: st.cityId, x: pos.x, y: pos.y, r: hitR });
 
       activeLabelIds.add(st.id);
@@ -1844,6 +1929,7 @@ export class WorldScene extends Phaser.Scene {
             color: '#2B1D0E',
             backgroundColor: 'rgba(250, 241, 222, 0.94)',
             padding: { x: 3, y: 1 },
+            resolution: textRes,
           })
           .setOrigin(0.5, 0)
           .setDepth(23);
@@ -1853,34 +1939,45 @@ export class WorldScene extends Phaser.Scene {
       const typeTag = st.stationType === 'terminus' ? 'TERM' : '⇄';
       const labelText = `${st.name} · ${st.platforms}P · ${typeTag}`;
       if (lbl.text !== labelText) lbl.setText(labelText);
-      const yOff = 8.0 + st.level * 1.0;
+      const yOff = (metrics.halfW + 3.2) * vScale;
       lbl.setScale(labelScale);
       lbl.setColor(isSelected ? '#0b4a2f' : isPlayer ? '#2B1D0E' : '#4a3d31');
       const priority = (isSelected ? 1000 : 0) + (isPlayer ? 500 : 0) + st.level * 10;
       labelJobs.push({ st, pos, lbl, isSelected, isPlayer, priority, yOff });
     }
 
-    // Place highest-priority station labels first (selected > player > rivals) and flip above if below collides!
+    // Place highest-priority station labels first (selected > player > rivals) while avoiding city labels & siblings!
     labelJobs.sort((a, b) => b.priority - a.priority);
-    const labelPlaced: Array<{ l: number; r: number; t: number; b: number }> = [];
+    const labelPlaced: Array<{ l: number; r: number; t: number; b: number }> = [...this.placedCityLabelRects];
     const padX = 5;
     const padY = 3;
 
     for (const job of labelJobs) {
       const boxW = job.lbl.width * labelScale * zoom + padX * 2;
       const boxH = job.lbl.height * labelScale * zoom + padY * 2;
-      const sx = (job.pos.x - midX) * zoom + vw * 0.5;
+      const metrics = getStationCanonicalMetrics(job.st);
+      const sideOff = (metrics.halfL * 0.65 + metrics.halfW + 3.0) * vScale;
       const candidates = [
-        { originY: 0, worldY: job.pos.y + job.yOff },
-        { originY: 1, worldY: job.pos.y - job.yOff - 1.5 },
+        { originX: 0.5, originY: 0, worldX: job.pos.x, worldY: job.pos.y + job.yOff },
+        { originX: 0.5, originY: 1, worldX: job.pos.x, worldY: job.pos.y - job.yOff - 1.5 },
+        { originX: 0, originY: 0.5, worldX: job.pos.x + sideOff, worldY: job.pos.y },
+        { originX: 1, originY: 0.5, worldX: job.pos.x - sideOff, worldY: job.pos.y },
       ];
-      let chosen: { originY: number; worldY: number; rect: { l: number; r: number; t: number; b: number } } | null = null;
+      let chosen: {
+        originX: number;
+        originY: number;
+        worldX: number;
+        worldY: number;
+        rect: { l: number; r: number; t: number; b: number };
+      } | null = null;
       for (const cand of candidates) {
+        const sx = (cand.worldX - midX) * zoom + vw * 0.5;
         const sy = (cand.worldY - midY) * zoom + vh * 0.5;
-        const rect =
-          cand.originY === 0
-            ? { l: sx - boxW * 0.5, r: sx + boxW * 0.5, t: sy - padY, b: sy + boxH - padY }
-            : { l: sx - boxW * 0.5, r: sx + boxW * 0.5, t: sy - boxH + padY, b: sy + padY };
+        const l = cand.originX === 0 ? sx - padX : cand.originX === 1 ? sx - boxW + padX : sx - boxW * 0.5;
+        const r = l + boxW;
+        const t = cand.originY === 0 ? sy - padY : cand.originY === 1 ? sy - boxH + padY : sy - boxH * 0.5;
+        const b = t + boxH;
+        const rect = { l, r, t, b };
         const collides = labelPlaced.some((p) => rect.l < p.r && rect.r > p.l && rect.t < p.b && rect.b > p.t);
         if (!collides) {
           chosen = { ...cand, rect };
@@ -1889,18 +1986,23 @@ export class WorldScene extends Phaser.Scene {
       }
 
       if (chosen) {
-        job.lbl.setOrigin(0.5, chosen.originY);
-        job.lbl.setPosition(job.pos.x, chosen.worldY);
+        job.lbl.setOrigin(chosen.originX, chosen.originY);
+        job.lbl.setPosition(chosen.worldX, chosen.worldY);
         job.lbl.setVisible(true);
         job.lbl.setAlpha(alpha);
         labelPlaced.push(chosen.rect);
-      } else if (job.isSelected) {
-        const sy = (candidates[0].worldY - midY) * zoom + vh * 0.5;
-        job.lbl.setOrigin(0.5, 0);
-        job.lbl.setPosition(job.pos.x, candidates[0].worldY);
+      } else if (job.isSelected || job.isPlayer) {
+        // Fallback for player/selected station if screen is very tight: keep visible neatly right-aligned or below
+        const cand = candidates[job.st.stationType === 'terminus' ? 2 : 0];
+        const sx = (cand.worldX - midX) * zoom + vw * 0.5;
+        const sy = (cand.worldY - midY) * zoom + vh * 0.5;
+        const l = cand.originX === 0 ? sx - padX : sx - boxW * 0.5;
+        const t = cand.originY === 0 ? sy - padY : sy - boxH * 0.5;
+        job.lbl.setOrigin(cand.originX, cand.originY);
+        job.lbl.setPosition(cand.worldX, cand.worldY);
         job.lbl.setVisible(true);
-        job.lbl.setAlpha(1.0);
-        labelPlaced.push({ l: sx - boxW * 0.5, r: sx + boxW * 0.5, t: sy, b: sy + boxH });
+        job.lbl.setAlpha(job.isSelected ? 1.0 : alpha);
+        labelPlaced.push({ l, r: l + boxW, t, b: t + boxH });
       } else {
         job.lbl.setVisible(false);
       }
@@ -1919,7 +2021,8 @@ export class WorldScene extends Phaser.Scene {
     companyCol: number,
     alpha: number,
     isGhost: boolean,
-    isSelected: boolean
+    isSelected: boolean,
+    vScale: number
   ): void {
     const cos = Math.cos(st.angle);
     const sin = Math.sin(st.angle);
@@ -1954,109 +2057,118 @@ export class WorldScene extends Phaser.Scene {
       g.strokePath();
     };
 
-    // Scale station footprint visibly with level & platform count
-    const visualTracks = Math.max(2, Math.min(6, Math.ceil(st.platforms / 2) + (st.level >= 2 ? 1 : 0)));
-    const halfL = 6.2 + st.level * 1.45;
-    const lanePitch = 1.85;
-    const halfW = (visualTracks - 1) * lanePitch * 0.5 + 2.05;
+    // Shared canonical geometry scaled smoothly by zoom so stations stay compact & crisp at close zoom
+    const metrics = getStationCanonicalMetrics(st);
+    const visualTracks = metrics.visualTracks;
+    const halfL = metrics.halfL * vScale;
+    const lanePitch = metrics.lanePitch * vScale;
+    const halfW = metrics.halfW * vScale;
     const isTerminus = st.stationType === 'terminus';
 
     // Selection glow ring
     if (isSelected) {
-      g.fillStyle(0x5be39d, 0.24 * alpha);
-      fillQuad(-halfL - 3.0, -halfW - 2.6, halfL + 2.8, halfW + 2.6);
-      g.lineStyle(1.6, 0x10b981, 0.96 * alpha);
-      strokeQuad(-halfL - 2.6, -halfW - 2.2, halfL + 2.4, halfW + 2.2);
+      g.fillStyle(0x5be39d, 0.22 * alpha);
+      fillQuad(-halfL - 2.4 * vScale, -halfW - 2.1 * vScale, halfL + 2.4 * vScale, halfW + 2.1 * vScale);
+      g.lineStyle(Math.max(0.9, 1.45 * vScale), 0x10b981, 0.96 * alpha);
+      strokeQuad(-halfL - 2.0 * vScale, -halfW - 1.7 * vScale, halfL + 2.0 * vScale, halfW + 1.7 * vScale);
     }
 
     // Soft drop shadow + gravel trackbed apron
     if (!isGhost) {
-      g.fillStyle(0x2b1d0e, 0.2 * alpha);
-      fillQuad(-halfL - 0.6, -halfW + 0.2, halfL + 1.2, halfW + 1.4);
+      g.fillStyle(0x2b1d0e, 0.18 * alpha);
+      fillQuad(-halfL - 0.5 * vScale, -halfW + 0.15 * vScale, halfL + 0.9 * vScale, halfW + 1.1 * vScale);
     }
     g.fillStyle(isGhost ? 0xd1fae5 : 0x4b3b2c, (isGhost ? 0.5 : 0.92) * alpha);
-    fillQuad(-halfL - 0.8, -halfW, halfL + 0.8, halfW);
-    g.lineStyle(0.9, isGhost ? 0x059669 : 0x2b1d0e, 0.95 * alpha);
-    strokeQuad(-halfL - 0.8, -halfW, halfL + 0.8, halfW);
+    fillQuad(-halfL - 0.6 * vScale, -halfW, halfL + 0.6 * vScale, halfW);
+    g.lineStyle(Math.max(0.55, 0.85 * vScale), isGhost ? 0x059669 : 0x2b1d0e, 0.95 * alpha);
+    strokeQuad(-halfL - 0.6 * vScale, -halfW, halfL + 0.6 * vScale, halfW);
 
     // Individual parallel tracks & warm parchment passenger platforms
     for (let i = 0; i < visualTracks; i++) {
       const ty = (i - (visualTracks - 1) * 0.5) * lanePitch;
-      // Approach rail extending beyond station apron for through stations (or right-end only for terminus!)
-      const leftExt = isTerminus ? -halfL + 1.6 : -halfL - 3.2;
-      const rightExt = halfL + 3.2;
+      // Approach rails meet exact portal ends cleanly (open throat at +halfL for terminus!)
+      const leftExt = isTerminus ? -halfL + 1.3 * vScale : -halfL - 1.6 * vScale;
+      const rightExt = halfL + 1.6 * vScale;
       const r0 = pt(leftExt, ty);
       const r1 = pt(rightExt, ty);
-      g.lineStyle(0.9, isGhost ? 0x065f46 : 0x1f160d, 0.96 * alpha);
+      g.lineStyle(Math.max(0.55, 0.85 * vScale), isGhost ? 0x065f46 : 0x1f160d, 0.96 * alpha);
       g.lineBetween(r0.x, r0.y, r1.x, r1.y);
-      g.lineStyle(0.35, isGhost ? 0xffffff : 0xdccbb0, 0.85 * alpha);
+      g.lineStyle(Math.max(0.22, 0.32 * vScale), isGhost ? 0xffffff : 0xdccbb0, 0.85 * alpha);
       g.lineBetween(r0.x, r0.y, r1.x, r1.y);
 
       // Platform slab between tracks
       if (i < visualTracks - 1) {
         const py = ty + lanePitch * 0.5;
         g.fillStyle(isGhost ? 0xa7f3d0 : 0xf4e8ce, 0.96 * alpha);
-        fillQuad(-halfL + (isTerminus ? 1.8 : 0.6), py - 0.52, halfL - 0.6, py + 0.52);
+        fillQuad(
+          -halfL + (isTerminus ? 1.5 : 0.45) * vScale,
+          py - 0.46 * vScale,
+          halfL - 0.45 * vScale,
+          py + 0.46 * vScale
+        );
         // Brass/company platform edge stripe on larger stations
         if (st.level >= 3 && !isGhost) {
-          const e0 = pt(-halfL + 1.8, py);
-          const e1 = pt(halfL - 1.2, py);
-          g.lineStyle(0.38, companyCol, 0.72 * alpha);
+          const e0 = pt(-halfL + 1.5 * vScale, py);
+          const e1 = pt(halfL - 0.9 * vScale, py);
+          g.lineStyle(Math.max(0.24, 0.36 * vScale), companyCol, 0.72 * alpha);
           g.lineBetween(e0.x, e0.y, e1.x, e1.y);
         }
       }
 
       // Red dead-end buffer stop on every bay of a Terminus station!
       if (isTerminus && !isGhost) {
-        const buf = pt(-halfL + 1.75, ty);
+        const buf = pt(-halfL + 1.45 * vScale, ty);
         g.fillStyle(0xc41e3a, 0.98 * alpha);
-        g.fillCircle(buf.x, buf.y, 0.62);
+        g.fillCircle(buf.x, buf.y, Math.max(0.35, 0.54 * vScale));
       }
     }
 
     // Outer side platforms (top & bottom)
     for (const side of [-1, 1]) {
-      const py = side * (halfW - 0.62);
+      const py = side * (halfW - 0.55 * vScale);
       g.fillStyle(isGhost ? 0xa7f3d0 : 0xf4e8ce, 0.95 * alpha);
-      fillQuad(-halfL + (isTerminus ? 1.6 : 0.4), py - 0.48, halfL - 0.4, py + 0.48);
+      fillQuad(
+        -halfL + (isTerminus ? 1.35 : 0.35) * vScale,
+        py - 0.42 * vScale,
+        halfL - 0.35 * vScale,
+        py + 0.42 * vScale
+      );
     }
 
     // Architectural roof / station hall distinguishes Terminus vs Through AND station level!
     if (isTerminus) {
       // Iconic U-shaped headhouse terminal capping the dead end (-halfL)
       g.fillStyle(companyCol, 0.96 * alpha);
-      fillQuad(-halfL - 1.6, -halfW - 0.6, -halfL + 1.5, halfW + 0.6);
-      g.lineStyle(0.9, 0x2b1d0e, 0.95 * alpha);
-      strokeQuad(-halfL - 1.6, -halfW - 0.6, -halfL + 1.5, halfW + 0.6);
+      fillQuad(-halfL - 1.3 * vScale, -halfW - 0.5 * vScale, -halfL + 1.25 * vScale, halfW + 0.5 * vScale);
+      g.lineStyle(Math.max(0.55, 0.85 * vScale), 0x2b1d0e, 0.95 * alpha);
+      strokeQuad(-halfL - 1.3 * vScale, -halfW - 0.5 * vScale, -halfL + 1.25 * vScale, halfW + 0.5 * vScale);
       g.fillStyle(0xfff5dc, 0.92 * alpha);
-      fillQuad(-halfL - 0.85, -halfW * 0.65, -halfL + 0.75, halfW * 0.65);
+      fillQuad(-halfL - 0.65 * vScale, -halfW * 0.64, -halfL + 0.6 * vScale, halfW * 0.64);
     } else {
       // Through station: central overpass concourse + side station pavilion
-      const shedHalfL = st.level >= 4 ? halfL * 0.66 : st.level >= 2 ? halfL * 0.46 : 2.1;
-      // Overhead glass/parchment train shed roof on Lv 2+
+      const shedHalfL = st.level >= 4 ? halfL * 0.66 : st.level >= 2 ? halfL * 0.46 : 1.9 * vScale;
       if (st.level >= 2) {
         g.fillStyle(0xfff5dc, 0.36 * alpha);
-        fillQuad(-shedHalfL, -halfW + 0.3, shedHalfL, halfW - 0.3);
-        g.lineStyle(0.65, companyCol, 0.82 * alpha);
-        strokeQuad(-shedHalfL, -halfW + 0.3, shedHalfL, halfW - 0.3);
+        fillQuad(-shedHalfL, -halfW + 0.25 * vScale, shedHalfL, halfW - 0.25 * vScale);
+        g.lineStyle(Math.max(0.42, 0.6 * vScale), companyCol, 0.82 * alpha);
+        strokeQuad(-shedHalfL, -halfW + 0.25 * vScale, shedHalfL, halfW - 0.25 * vScale);
       }
-      // Side station hall building
       g.fillStyle(companyCol, 0.96 * alpha);
-      fillQuad(-2.3, -halfW - 1.35, 2.3, -halfW + 0.1);
-      g.lineStyle(0.85, 0x2b1d0e, 0.95 * alpha);
-      strokeQuad(-2.3, -halfW - 1.35, 2.3, -halfW + 0.1);
+      fillQuad(-2.0 * vScale, -halfW - 1.15 * vScale, 2.0 * vScale, -halfW + 0.1 * vScale);
+      g.lineStyle(Math.max(0.52, 0.8 * vScale), 0x2b1d0e, 0.95 * alpha);
+      strokeQuad(-2.0 * vScale, -halfW - 1.15 * vScale, 2.0 * vScale, -halfW + 0.1 * vScale);
       g.fillStyle(0xfff5dc, 0.9 * alpha);
-      fillQuad(-1.3, -halfW - 0.95, 1.3, -halfW - 0.3);
+      fillQuad(-1.1 * vScale, -halfW - 0.8 * vScale, 1.1 * vScale, -halfW - 0.25 * vScale);
     }
 
     // Grand train-shed rib arches on Lv 4–5 hubs
     if (st.level >= 4 && !isGhost) {
       const archCount = st.level === 5 ? 4 : 3;
-      g.lineStyle(0.65, 0xfff8e7, 0.65 * alpha);
+      g.lineStyle(Math.max(0.4, 0.6 * vScale), 0xfff8e7, 0.65 * alpha);
       for (let i = 0; i < archCount; i++) {
         const ax = -halfL * 0.45 + (i / (archCount - 1)) * (halfL * 0.9);
-        const a0 = pt(ax, -halfW + 0.35);
-        const a1 = pt(ax, halfW - 0.35);
+        const a0 = pt(ax, -halfW + 0.3 * vScale);
+        const a1 = pt(ax, halfW - 0.3 * vScale);
         g.lineBetween(a0.x, a0.y, a1.x, a1.y);
       }
     }
@@ -2073,8 +2185,8 @@ export class WorldScene extends Phaser.Scene {
     this.renderedTrainHitPts.length = 0;
 
     const zoom = this.cameras.main.zoom;
-    // Scale gently up as user zooms out so trains remain visible across all of France!
-    const sc = Phaser.Math.Clamp(1.05 / Math.pow(zoom, 0.52), 0.62, 1.95);
+    // Smooth zoom-adaptive scale: bold & visible zoomed out, compact & crisp inside station platforms zoomed in
+    const sc = Phaser.Math.Clamp(1.0 / Math.pow(zoom, 0.62), 0.44, 1.95);
     const nightHeadlights =
       view.settings.dayNightEnabled && Math.sin((state.timeOfDay - 0.55) * Math.PI * 2) > 0;
 
@@ -2093,11 +2205,28 @@ export class WorldScene extends Phaser.Scene {
       const secondaryCol = this.hexToInt(model.liverySecondary);
       const stripeCol = this.hexToInt(model.liveryStripe);
 
-      // Look up actual track spline (plus side-by-side lane offset if corridor is shared!)
+      // Look up actual route-leg stations & exact track spline (with rival lane offset if shared!)
       const seg = getTrackBetween(state, tr.companyId, tr.currentCityId, tr.targetCityId);
+      const laneOffset = seg ? this.getCorridorLaneOffset(state, view, seg, zoom) : 0;
+      const route = state.routes.find((r) => r.id === tr.routeId);
+      const fromSt =
+        (route?.stationIds ? this.engine.getStationById(state, route.stationIds[tr.stopIndex]) : undefined) ??
+        this.engine.getPrimaryStationInCity(state, tr.companyId, tr.currentCityId);
+      let toSt: DetailedStation | undefined;
+      if (route?.stationIds && route.stationIds.length === route.cityIds.length) {
+        const toIdx = route.cityIds.indexOf(tr.targetCityId);
+        if (toIdx >= 0) toSt = this.engine.getStationById(state, route.stationIds[toIdx]);
+      }
+      if (!toSt) {
+        toSt = this.engine.getPrimaryStationInCity(state, tr.companyId, tr.targetCityId);
+      }
+
       let spline: CachedSpline | null = null;
-      if (seg) {
-        const laneOffset = this.getCorridorLaneOffset(state, view, seg, zoom);
+      let forwardOnSpline = true;
+      if (fromSt && toSt && fromSt.id !== toSt.id) {
+        spline = this.getLegSpline(fromSt, toSt, laneOffset);
+        forwardOnSpline = fromSt.cityId <= toSt.cityId;
+      } else if (seg) {
         if (Math.abs(laneOffset) >= 0.05) {
           const pts = this.buildOffsetWaypoints(seg, laneOffset);
           const cumLen: number[] = [0];
@@ -2110,17 +2239,25 @@ export class WorldScene extends Phaser.Scene {
         } else {
           spline = this.getSpline(seg);
         }
+        forwardOnSpline = seg.cityA === tr.currentCityId;
       }
-      const forwardOnSpline = seg ? seg.cityA === tr.currentCityId : true;
+
+      const isStoppedAtStation = Boolean(fromSt && (tr.dwellTimer > 0 || tr.segmentProgress < 0.005));
       const noseDist = spline
         ? (forwardOnSpline ? tr.segmentProgress : 1 - tr.segmentProgress) * spline.totalLen
         : 0;
       const dirSign = forwardOnSpline ? 1 : -1;
 
-      const headSample = spline ? this.sampleSplineAtDist(spline, noseDist) : null;
-      const headX = headSample ? headSample.x : tr.x;
-      const headY = headSample ? headSample.y : tr.y;
-      const headAng = headSample ? (forwardOnSpline ? headSample.angle : headSample.angle + Math.PI) : tr.angle;
+      const headSample = spline && !isStoppedAtStation ? this.sampleSplineAtDist(spline, noseDist) : null;
+      let headX = headSample ? headSample.x : tr.x;
+      let headY = headSample ? headSample.y : tr.y;
+      let headAng = headSample ? (forwardOnSpline ? headSample.angle : headSample.angle + Math.PI) : tr.angle;
+      if (isStoppedAtStation && fromSt) {
+        const pos = getStationWorldPos(this.configBundle, fromSt);
+        headX = pos.x;
+        headY = pos.y;
+        headAng = fromSt.angle;
+      }
 
       // Steam billowing plumes, light diesel/turbine exhaust, zero smoke for electric TGVs/EMUs unless broken down
       if (state.speed > 0 && !view.settings.reducedMotion) {
@@ -2182,12 +2319,23 @@ export class WorldScene extends Phaser.Scene {
       }
 
       // Draw rear-to-front so lead nose & headlight sit crisp on top!
+      const vScale = getStationVisualScale(zoom);
+      const stopMetrics = isStoppedAtStation && fromSt ? getStationCanonicalMetrics(fromSt) : null;
+      const stopSpan = stopMetrics ? Math.max(4, (stopMetrics.halfL - 1.2) * 1.8 * vScale) : 0;
+      const stopPitch = isStoppedAtStation && carCount > 1 ? Math.min(pitch, stopSpan / (carCount - 1)) : pitch;
+      const stopCarLen = isStoppedAtStation ? Math.max(1.8 * sc, Math.min(carLen, stopPitch * 0.88)) : carLen;
+
       for (let i = carCount - 1; i >= 0; i--) {
         const backOffset = i * pitch;
         let cx = headX;
         let cy = headY;
         let ang = headAng;
-        if (spline) {
+        if (isStoppedAtStation) {
+          const shift = ((carCount - 1) * 0.5 - i) * stopPitch;
+          cx = headX + Math.cos(headAng) * shift;
+          cy = headY + Math.sin(headAng) * shift;
+          ang = headAng;
+        } else if (spline) {
           const targetD = noseDist - dirSign * backOffset;
           const clampedD = Math.max(0, Math.min(spline.totalLen, targetD));
           const pt = this.sampleSplineAtDist(spline, clampedD);
@@ -2209,7 +2357,7 @@ export class WorldScene extends Phaser.Scene {
           trainId: tr.id,
           x: cx,
           y: cy,
-          r: Math.max(9, (carLen * 0.7 + halfWid * 1.4) / Math.pow(zoom, 0.25)),
+          r: Math.max(9, (stopCarLen * 0.7 + halfWid * 1.4) / Math.pow(zoom, 0.25)),
         });
 
         const isFrontCar = i === 0;
@@ -2224,7 +2372,7 @@ export class WorldScene extends Phaser.Scene {
           cx,
           cy,
           ang,
-          carLen,
+          stopCarLen,
           halfWid,
           model,
           isFrontCar,
@@ -2240,8 +2388,9 @@ export class WorldScene extends Phaser.Scene {
       }
 
       // Glowing headlight cone at lead nose (bright warm beam at night!)
-      const noseX = headX + Math.cos(headAng) * (carLen * 0.56);
-      const noseY = headY + Math.sin(headAng) * (carLen * 0.56);
+      const noseDistShift = isStoppedAtStation ? ((carCount - 1) * 0.5) * stopPitch : 0;
+      const noseX = headX + Math.cos(headAng) * (noseDistShift + stopCarLen * 0.56);
+      const noseY = headY + Math.sin(headAng) * (noseDistShift + stopCarLen * 0.56);
       if (nightHeadlights && !tr.brokenDown) {
         const beamLen = 14 * sc;
         const spread = 0.26;

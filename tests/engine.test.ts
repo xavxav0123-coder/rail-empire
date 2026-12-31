@@ -21,6 +21,7 @@ import {
   saveGameToSlot,
   saveSettings,
 } from '../src/sim/storage.ts';
+import { getStationPortal, getStationWorldPos } from '../src/sim/stations.ts';
 import { buildSegmentWaypoints, distanceBetweenKm, isChannelTunnelPair } from '../src/sim/terrain.ts';
 import type { GameState, LineClass } from '../src/sim/types.ts';
 
@@ -1473,8 +1474,19 @@ describe('Europe Expansion (CH/LI, W. Austria, Germany, Italy to Naples/Bari, N.
         hydratedSeg.waypoints[hydratedSeg.waypoints.length - 1].y - sete.y
       )
     );
+    const seteSt = engine.getPrimaryStationInCity(loadedState, 'player', 'sete')!;
+    const setePos = getStationWorldPos(GAME_CONFIG, seteSt);
+    const hydratedEndStDist = Math.min(
+      Math.hypot(hydratedSeg.waypoints[0].x - setePos.x, hydratedSeg.waypoints[0].y - setePos.y),
+      Math.hypot(
+        hydratedSeg.waypoints[hydratedSeg.waypoints.length - 1].x - setePos.x,
+        hydratedSeg.waypoints[hydratedSeg.waypoints.length - 1].y - setePos.y
+      )
+    );
     expect(endDist).toBeGreaterThan(200); // stale coords really were off
-    expect(hEndDist).toBeLessThan(1.5); // reprojected exactly onto Sète!
+    expect(hydratedEndStDist).toBeLessThan(1.0); // anchored strictly onto Sète's station!
+    expect(hEndDist).toBeLessThan(6.0); // nudged slightly inland onto dry land
+    expect(engine.terrainMap.isLand(setePos.x, setePos.y)).toBe(true);
     expect(loadedState.companies.player.cash).toBe(expectedCash);
     expect(loadedState.companies.player.rp).toBe(80);
     expect(loadedState.trains.length).toBeGreaterThanOrEqual(1);
@@ -1934,5 +1946,135 @@ describe('Detailed Stations (multi-station, through/terminus, levels, relocate, 
     expect(tr.routeId).toBeNull();
     expect(tr.motionPhase).toBe('depot');
   });
+
+  it('keeps coastal stations on dry land including Sète, Marseille, Nice, Genoa, Venice, Naples, Bari, Dover, Brighton, and Barcelona', () => {
+    const engine = new RailEmpireEngine(GAME_CONFIG);
+    const state = engine.createNewGame({ seed: 7201, mode: 'sandbox', startingEra: 3, includeRivals: false });
+    state.companies.player.cash = 100_000_000;
+    state.companies.player.autoBuyShortage = true;
+    unlockAllTechs(state);
+
+    const coastalIds = [
+      'sete',
+      'marseille',
+      'nice',
+      'genoa',
+      'venice',
+      'naples',
+      'bari',
+      'dover',
+      'brighton',
+      'barcelona',
+    ];
+    for (const cid of coastalIds) {
+      const city = getCityById(GAME_CONFIG, cid)!;
+      expect(city, `Missing city ${cid}`).toBeDefined();
+      const res = engine.buildStation(state, 'player', cid, { name: `${city.name} Port`, stationType: 'terminus' });
+      expect(res.ok, `${cid} station failed: ${res.reason ?? ''}`).toBe(true);
+      const st = engine.getStationById(state, res.id!)!;
+      const pos = getStationWorldPos(GAME_CONFIG, st);
+      expect(engine.terrainMap.isLand(pos.x, pos.y), `${cid} station placed in water at (${pos.x}, ${pos.y})`).toBe(true);
+    }
+
+    // Even if a pre-fix save had Sète offset slightly into the Mediterranean, hydrateLoadedState snaps it back onto dry land
+    const sete = engine.getPrimaryStationInCity(state, 'player', 'sete')!;
+    sete.offsetX = 12;
+    sete.offsetY = 14;
+    engine.hydrateLoadedState(state);
+    const fixedPos = getStationWorldPos(GAME_CONFIG, sete);
+    expect(engine.terrainMap.isLand(fixedPos.x, fixedPos.y)).toBe(true);
+  });
+
+  it('routes through stations out opposite portals and terminus stations out the same open throat', () => {
+    const engine = new RailEmpireEngine(GAME_CONFIG);
+    const state = engine.createNewGame({ seed: 7202, mode: 'sandbox', startingEra: 2, includeRivals: false });
+    state.companies.player.cash = 10_000_000;
+    state.companies.player.autoBuyShortage = true;
+
+    expect(engine.buildTrack(state, 'player', 'lille', 'paris', 'classic_160').ok).toBe(true);
+    expect(engine.buildTrack(state, 'player', 'paris', 'lyon', 'classic_160').ok).toBe(true);
+    const parisSt = engine.getPrimaryStationInCity(state, 'player', 'paris')!;
+    const lilleSt = engine.getPrimaryStationInCity(state, 'player', 'lille')!;
+    const lyonSt = engine.getPrimaryStationInCity(state, 'player', 'lyon')!;
+
+    expect(engine.createRoute(state, 'player', ['lille', 'paris', 'lyon'], 'North-South', 1.0).ok).toBe(true);
+
+    // Through station: Lille and Lyon portals exit on OPPOSITE sides (dot product < -0.5)
+    const lillePos = getStationWorldPos(GAME_CONFIG, lilleSt);
+    const lyonPos = getStationWorldPos(GAME_CONFIG, lyonSt);
+    const pNorth = getStationPortal(GAME_CONFIG, parisSt, lillePos);
+    const pSouth = getStationPortal(GAME_CONFIG, parisSt, lyonPos);
+    const throughDot = pNorth.tangent.x * pSouth.tangent.x + pNorth.tangent.y * pSouth.tangent.y;
+    expect(throughDot).toBeLessThan(-0.5);
+
+    // Convert Paris to terminus -> BOTH portals exit out the exact same +dir open throat (dot product > 0.99)
+    expect(engine.changeStationType(state, 'player', parisSt.id, 'terminus').ok).toBe(true);
+    const tNorth = getStationPortal(GAME_CONFIG, parisSt, lillePos);
+    const tSouth = getStationPortal(GAME_CONFIG, parisSt, lyonPos);
+    const termDot = tNorth.tangent.x * tSouth.tangent.x + tNorth.tangent.y * tSouth.tangent.y;
+    expect(termDot).toBeGreaterThan(0.99);
+
+    // Confirm track waypoints leave straight from the terminus open portal toward both neighbors
+    const legToLyon = engine.getStationWaypointsForLeg(parisSt, lyonSt, 0);
+    expect(Math.hypot(legToLyon[0].x - tSouth.center.x, legToLyon[0].y - tSouth.center.y)).toBeLessThan(0.1);
+    expect(Math.hypot(legToLyon[1].x - tSouth.portal.x, legToLyon[1].y - tSouth.portal.y)).toBeLessThan(0.1);
+  });
+
+  it('produces distinct station-to-station route splines when multiple stations share the same city pair', () => {
+    const engine = new RailEmpireEngine(GAME_CONFIG);
+    const state = engine.createNewGame({ seed: 7203, mode: 'sandbox', startingEra: 2, includeRivals: false });
+    state.companies.player.cash = 10_000_000;
+    state.companies.player.autoBuyShortage = true;
+
+    expect(engine.buildTrack(state, 'player', 'paris', 'orleans', 'classic_160').ok).toBe(true);
+    const paris1 = engine.getPrimaryStationInCity(state, 'player', 'paris')!;
+    const paris2Res = engine.buildStation(state, 'player', 'paris', { name: 'Paris-Nord', stationType: 'terminus' });
+    expect(paris2Res.ok).toBe(true);
+    const paris2 = engine.getStationById(state, paris2Res.id!)!;
+    const orlSt = engine.getPrimaryStationInCity(state, 'player', 'orleans')!;
+
+    expect(engine.createRoute(state, 'player', ['paris', 'orleans'], 'Route A', 1.0, false, [paris1.id, orlSt.id]).ok).toBe(true);
+    expect(engine.createRoute(state, 'player', ['paris', 'orleans'], 'Route B', 1.0, false, [paris2.id, orlSt.id]).ok).toBe(true);
+
+    const legA = engine.getStationWaypointsForLeg(paris1, orlSt, 0);
+    const legB = engine.getStationWaypointsForLeg(paris2, orlSt, 0);
+    const pos1 = getStationWorldPos(GAME_CONFIG, paris1);
+    const pos2 = getStationWorldPos(GAME_CONFIG, paris2);
+
+    // Each leg starts at its OWN station center, and legs diverge clearly at Paris
+    expect(Math.hypot(legA[0].x - pos1.x, legA[0].y - pos1.y)).toBeLessThan(0.1);
+    expect(Math.hypot(legB[0].x - pos2.x, legB[0].y - pos2.y)).toBeLessThan(0.1);
+    expect(Math.hypot(legA[0].x - legB[0].x, legA[0].y - legB[0].y)).toBeGreaterThan(10);
+
+    // Outbound and return directions share the exact same canonical curve
+    const legARev = engine.getStationWaypointsForLeg(orlSt, paris1, 0);
+    expect(Math.hypot(legARev[0].x - legA[legA.length - 1].x, legARev[0].y - legA[legA.length - 1].y)).toBeLessThan(0.1);
+  });
+
+  it('migrates legacy pre-station v2 saves onto dry land with intact tracks, routes, and trains', () => {
+    const engine = new RailEmpireEngine(GAME_CONFIG);
+    const state = engine.createNewGame({ seed: 7204, mode: 'sandbox', startingEra: 2, includeRivals: false });
+    state.companies.player.cash = 10_000_000;
+    state.companies.player.autoBuyShortage = true;
+
+    expect(engine.buildTrack(state, 'player', 'montpellier', 'sete', 'classic_160').ok).toBe(true);
+    const rt = engine.createRoute(state, 'player', ['montpellier', 'sete'], 'Coastal Local', 1.0);
+    const tr = state.trains.find((t) => t.companyId === 'player')!;
+    expect(engine.assignTrainToRoute(state, 'player', tr.id, rt.id!).ok).toBe(true);
+
+    // Strip DetailedStation data to mimic an older v2 save
+    const legacy = JSON.parse(JSON.stringify(state)) as GameState;
+    legacy.stationNodes = [];
+    delete legacy.routes[0].stationIds;
+
+    engine.hydrateLoadedState(legacy);
+    expect(legacy.tracks.length).toBe(state.tracks.length);
+    expect(legacy.routes[0].stationIds?.length).toBe(2);
+    expect(legacy.trains.length).toBe(state.trains.length);
+    const seteSt = engine.getPrimaryStationInCity(legacy, 'player', 'sete')!;
+    const setePos = getStationWorldPos(GAME_CONFIG, seteSt);
+    expect(engine.terrainMap.isLand(setePos.x, setePos.y)).toBe(true);
+  });
 });
+
 

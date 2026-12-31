@@ -1,4 +1,5 @@
 import type {
+  CityConfig,
   CompanyId,
   DetailedStation,
   GameConfigBundle,
@@ -6,8 +7,10 @@ import type {
   Point2D,
   StationType,
   TrackSegment,
+  WorldConfig,
 } from './types.ts';
 import { getCityById } from './config.ts';
+import { isChannelTunnelPair, isUkRegion, type TerrainMap } from './terrain.ts';
 
 const CITY_STATION_NAMES: Record<string, string[]> = {
   paris: ['Paris-Lyon', 'Paris-Nord', 'Paris-Montparnasse', 'Paris-Est'],
@@ -56,18 +59,41 @@ const RIVAL_SUFFIX: Record<Exclude<CompanyId, 'player'>, string> = {
   emerald: 'Horizon',
 };
 
+// Wider spacing so multiple stations per city never crowd or overlap at close zoom
 const RIVAL_BASE_OFFSETS: Record<Exclude<CompanyId, 'player'>, Point2D> = {
-  ironclad: { x: -11, y: -9 },
-  atlas: { x: 11, y: -9 },
-  emerald: { x: 0, y: 12 },
+  ironclad: { x: -20, y: -14 },
+  atlas: { x: 20, y: -14 },
+  emerald: { x: 0, y: 21 },
 };
 
 const PLAYER_EXTRA_OFFSETS: Point2D[] = [
   { x: 0, y: 0 },
-  { x: 14, y: -7 },
-  { x: -14, y: 8 },
-  { x: 9, y: 13 },
+  { x: 23, y: -8 },
+  { x: -22, y: 12 },
+  { x: 12, y: 22 },
 ];
+
+export interface StationMetrics {
+  visualTracks: number;
+  halfL: number;
+  lanePitch: number;
+  halfW: number;
+}
+
+/** Canonical world-space metrics for station geometry & exact platform portals. */
+export function getStationCanonicalMetrics(station: Pick<DetailedStation, 'level' | 'platforms'>): StationMetrics {
+  const visualTracks = Math.max(2, Math.min(6, Math.ceil(station.platforms / 2) + (station.level >= 2 ? 1 : 0)));
+  const halfL = 5.2 + station.level * 1.1;
+  const lanePitch = 1.65;
+  const halfW = (visualTracks - 1) * lanePitch * 0.5 + 1.85;
+  return { visualTracks, halfL, lanePitch, halfW };
+}
+
+/** Smooth zoom-adaptive visual scale so stations look crisp at every zoom level without oversizing. */
+export function getStationVisualScale(zoom: number): number {
+  const z = Math.max(0.5, zoom);
+  return Math.max(0.52, Math.min(1.0, 1.0 / Math.pow(Math.max(1.0, z), 0.36)));
+}
 
 export function getStationPlatformsForLevel(config: GameConfigBundle, level: number): number {
   const spec = config.balance.stationLevels.find((s) => s.level === level);
@@ -102,38 +128,154 @@ export function getDefaultStationName(
   return `${cityName} ${tag} ${existingCountForCompany + 2}`;
 }
 
+/** Keeps any station coordinate firmly on dry land (searching inward/nearby if a coastal city point grazes water). */
+export function snapOffsetToLand(
+  city: Pick<CityConfig, 'x' | 'y'>,
+  offsetX: number,
+  offsetY: number,
+  terrainMap: TerrainMap | undefined,
+  maxRadius: number
+): Point2D {
+  const clamped = clampStationOffset(offsetX, offsetY, maxRadius);
+  if (!terrainMap) return clamped;
+
+  const isComfortablyOnLand = (wx: number, wy: number) =>
+    terrainMap.isLand(wx, wy) &&
+    terrainMap.isLand(wx + 2.2, wy) &&
+    terrainMap.isLand(wx - 2.2, wy) &&
+    terrainMap.isLand(wx, wy + 2.2) &&
+    terrainMap.isLand(wx, wy - 2.2);
+
+  const tx = city.x + clamped.x;
+  const ty = city.y + clamped.y;
+  if (isComfortablyOnLand(tx, ty)) return clamped;
+
+  // Prefer closest comfortably-dry land point near the desired offset within maxRadius
+  const searchCenters: Point2D[] = [{ x: tx, y: ty }];
+  if (Math.hypot(clamped.x, clamped.y) > 3) searchCenters.push({ x: city.x, y: city.y });
+
+  for (const strict of [true, false]) {
+    for (const sc of searchCenters) {
+      for (let r = 1.5; r <= maxRadius + 8; r += 2) {
+        const steps = r <= 6 ? 16 : 24;
+        for (let k = 0; k < steps; k++) {
+          const ang = (k / steps) * Math.PI * 2;
+          const wx = sc.x + Math.cos(ang) * r;
+          const wy = sc.y + Math.sin(ang) * r;
+          const ox = wx - city.x;
+          const oy = wy - city.y;
+          if (Math.hypot(ox, oy) > maxRadius + 0.5) continue;
+          if (strict ? isComfortablyOnLand(wx, wy) : terrainMap.isLand(wx, wy)) {
+            return { x: Math.round(ox * 10) / 10, y: Math.round(oy * 10) / 10 };
+          }
+        }
+      }
+    }
+  }
+  return clamped;
+}
+
 export function getDefaultStationOffset(
   companyId: CompanyId,
   existingInCity: DetailedStation[],
-  maxRadius: number
+  maxRadius: number,
+  city?: Pick<CityConfig, 'x' | 'y'>,
+  terrainMap?: TerrainMap
 ): Point2D {
   const used = existingInCity.map((s) => ({ x: s.offsetX, y: s.offsetY }));
-  const isClear = (pt: Point2D, minDist = 9) =>
+  const isClear = (pt: Point2D, minDist: number) =>
     used.every((u) => Math.hypot(u.x - pt.x, u.y - pt.y) >= minDist);
+  const onLandOk = (pt: Point2D) =>
+    !city || !terrainMap
+      ? true
+      : terrainMap.isLand(city.x + pt.x, city.y + pt.y);
 
-  if (companyId !== 'player' && existingInCity.filter((s) => s.companyId === companyId).length === 0) {
-    const pref = RIVAL_BASE_OFFSETS[companyId];
-    if (isClear(pref, 7)) return pref;
-  } else if (companyId === 'player') {
-    for (const cand of PLAYER_EXTRA_OFFSETS) {
-      if (isClear(cand, 7.5)) return cand;
+  const trySnap = (pt: Point2D): Point2D =>
+    city && terrainMap ? snapOffsetToLand(city, pt.x, pt.y, terrainMap, maxRadius) : clampStationOffset(pt.x, pt.y, maxRadius);
+
+  // First try company's preferred offsets (must be on land and well spaced)
+  const prefs =
+    companyId !== 'player' && existingInCity.filter((s) => s.companyId === companyId).length === 0
+      ? [RIVAL_BASE_OFFSETS[companyId]]
+      : companyId === 'player'
+      ? PLAYER_EXTRA_OFFSETS
+      : [];
+
+  for (const minDist of [18, 12.5]) {
+    for (const raw of prefs) {
+      const snapped = trySnap(raw);
+      if (isClear(snapped, minDist) && onLandOk(snapped)) return snapped;
     }
   }
 
-  // Deterministic spiral search within maxRadius so stations never stack cleanly on top of each other
+  // Golden-angle spiral search over maxRadius prioritizing dry land & generous spacing
   const count = existingInCity.length;
-  for (let attempt = 0; attempt < 24; attempt++) {
-    const ang = ((count * 2.39996 + attempt * 0.72) % (Math.PI * 2));
-    const r = Math.min(maxRadius - 3, 10 + Math.floor(attempt / 4) * 5.5);
-    const cand = { x: Math.round(Math.cos(ang) * r * 10) / 10, y: Math.round(Math.sin(ang) * r * 10) / 10 };
-    if (isClear(cand, 6.5)) return cand;
+  for (const minDist of [19, 14, 10]) {
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const ang = (count * 2.39996 + attempt * 0.618034 * Math.PI * 2) % (Math.PI * 2);
+      const r = Math.min(maxRadius - 3, 14 + Math.floor(attempt / 6) * 6.5);
+      const cand = { x: Math.round(Math.cos(ang) * r * 10) / 10, y: Math.round(Math.sin(ang) * r * 10) / 10 };
+      if (!onLandOk(cand)) continue;
+      const snapped = trySnap(cand);
+      if (isClear(snapped, minDist)) return snapped;
+    }
   }
+
   const fallbackAng = count * 1.9;
-  const fallbackR = Math.min(maxRadius - 4, 14);
-  return {
-    x: Math.round(Math.cos(fallbackAng) * fallbackR * 10) / 10,
-    y: Math.round(Math.sin(fallbackAng) * fallbackR * 10) / 10,
-  };
+  const fallbackR = Math.min(maxRadius - 4, 20);
+  return trySnap({
+    x: Math.cos(fallbackAng) * fallbackR,
+    y: Math.sin(fallbackAng) * fallbackR,
+  });
+}
+
+/**
+ * Computes optimal station heading angle from connected route neighbors (or company tracks).
+ * - Through stations use double-angle averaging so opposing lines align smoothly across platforms.
+ * - Terminus stations point their OPEN throat (+dir) TOWARD the average connected direction,
+ *   keeping the headhouse and red buffer stops cleanly behind the dead-end bays!
+ */
+export function computeStationAngleFromNeighbors(
+  station: DetailedStation,
+  stationPos: Point2D,
+  neighborPositions: Point2D[]
+): number {
+  if (neighborPositions.length === 0) return station.angle || 0;
+
+  if (station.stationType === 'terminus') {
+    let sx = 0;
+    let sy = 0;
+    for (const p of neighborPositions) {
+      const dx = p.x - stationPos.x;
+      const dy = p.y - stationPos.y;
+      const len = Math.hypot(dx, dy);
+      if (len < 1e-3) continue;
+      sx += dx / len;
+      sy += dy / len;
+    }
+    if (Math.hypot(sx, sy) < 1e-4) {
+      const first = neighborPositions[0];
+      return Math.atan2(first.y - stationPos.y, first.x - stationPos.x);
+    }
+    return Math.atan2(sy, sx);
+  }
+
+  // Through station: reinforce collinear rail axis via double-angle average
+  let cos2 = 0;
+  let sin2 = 0;
+  for (const p of neighborPositions) {
+    const dx = p.x - stationPos.x;
+    const dy = p.y - stationPos.y;
+    if (Math.hypot(dx, dy) < 1e-3) continue;
+    const ang = Math.atan2(dy, dx);
+    cos2 += Math.cos(ang * 2);
+    sin2 += Math.sin(ang * 2);
+  }
+  if (Math.hypot(cos2, sin2) < 1e-4) {
+    const first = neighborPositions[0];
+    return Math.atan2(first.y - stationPos.y, first.x - stationPos.x);
+  }
+  return 0.5 * Math.atan2(sin2, cos2);
 }
 
 export function computeStationAngleFromTracks(
@@ -141,30 +283,190 @@ export function computeStationAngleFromTracks(
   tracks: TrackSegment[],
   companyId: CompanyId,
   cityId: string,
-  offset: Point2D = { x: 0, y: 0 }
+  offset: Point2D = { x: 0, y: 0 },
+  stationType: StationType = 'through'
 ): number {
   const city = getCityById(config, cityId);
   if (!city) return 0;
-  const sx = city.x + offset.x;
-  const sy = city.y + offset.y;
-  const relevant = tracks.filter(
-    (t) => t.companyId === companyId && (t.cityA === cityId || t.cityB === cityId)
-  );
-  if (relevant.length === 0) return 0;
-
-  // Use average double-angle vector so opposing tracks reinforce the same rail axis
-  let cos2 = 0;
-  let sin2 = 0;
-  for (const seg of relevant) {
+  const stPos = { x: city.x + offset.x, y: city.y + offset.y };
+  const neighbors: Point2D[] = [];
+  for (const seg of tracks) {
+    if (seg.companyId !== companyId) continue;
+    if (seg.cityA !== cityId && seg.cityB !== cityId) continue;
     const otherId = seg.cityA === cityId ? seg.cityB : seg.cityA;
     const other = getCityById(config, otherId);
-    if (!other) continue;
-    const ang = Math.atan2(other.y - sy, other.x - sx);
-    cos2 += Math.cos(ang * 2);
-    sin2 += Math.sin(ang * 2);
+    if (other) neighbors.push({ x: other.x, y: other.y });
   }
-  if (Math.hypot(cos2, sin2) < 1e-4) return 0;
-  return 0.5 * Math.atan2(sin2, cos2);
+  return computeStationAngleFromNeighbors(
+    {
+      id: '',
+      cityId,
+      companyId,
+      name: '',
+      stationType,
+      level: 1,
+      platforms: 2,
+      offsetX: offset.x,
+      offsetY: offset.y,
+      angle: 0,
+      builtMonth: 0,
+    },
+    stPos,
+    neighbors
+  );
+}
+
+/**
+ * Returns the exact platform exit/entry portal coordinate and OUTWARD unit tangent vector
+ * for a station facing a target point `towardPt`.
+ */
+export function getStationPortal(
+  config: GameConfigBundle,
+  station: DetailedStation,
+  towardPt: Point2D
+): { center: Point2D; portal: Point2D; tangent: Point2D } {
+  const center = getStationWorldPos(config, station);
+  const { halfL } = getStationCanonicalMetrics(station);
+  const ux = Math.cos(station.angle);
+  const uy = Math.sin(station.angle);
+
+  if (station.stationType === 'terminus') {
+    // Open throat is ALWAYS the +dir end; headhouse & crimson buffer stops sit at -dir
+    return {
+      center,
+      portal: { x: center.x + ux * halfL, y: center.y + uy * halfL },
+      tangent: { x: ux, y: uy },
+    };
+  }
+
+  // Through station: exit out the end facing closer to `towardPt`
+  const dot = (towardPt.x - center.x) * ux + (towardPt.y - center.y) * uy;
+  const sign = dot >= 0 ? 1 : -1;
+  return {
+    center,
+    portal: { x: center.x + ux * halfL * sign, y: center.y + uy * halfL * sign },
+    tangent: { x: ux * sign, y: uy * sign },
+  };
+}
+
+function sampleCubicBezier(p0: Point2D, p1: Point2D, p2: Point2D, p3: Point2D, steps: number): Point2D[] {
+  const out: Point2D[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const inv = 1 - t;
+    const inv2 = inv * inv;
+    const t2 = t * t;
+    const b0 = inv2 * inv;
+    const b1 = 3 * inv2 * t;
+    const b2 = 3 * inv * t2;
+    const b3 = t2 * t;
+    out.push({
+      x: b0 * p0.x + b1 * p1.x + b2 * p2.x + b3 * p3.x,
+      y: b0 * p0.y + b1 * p1.y + b2 * p2.y + b3 * p3.y,
+    });
+  }
+  return out;
+}
+
+function projectLonLat(lon: number, lat: number, world: WorldConfig): Point2D | null {
+  const proj = world.projection;
+  if (!proj) return null;
+  return {
+    x: proj.padX + ((lon - proj.lonMin) / (proj.lonMax - proj.lonMin)) * (world.width - 2 * proj.padX),
+    y: proj.padY + ((proj.latMax - lat) / (proj.latMax - proj.latMin)) * (world.height - 2 * proj.padY),
+  };
+}
+
+/**
+ * Generates a smooth, tangent-matched track polyline connecting `stA`'s platform center & portal
+ * directly into `stB`'s portal & platform center (handling Channel Tunnel portals cleanly too).
+ */
+export function buildStationToStationWaypoints(
+  config: GameConfigBundle,
+  stA: DetailedStation,
+  stB: DetailedStation,
+  terrainMap?: TerrainMap,
+  lateralCurveOffset = 0
+): Point2D[] {
+  const cityA = getCityById(config, stA.cityId);
+  const cityB = getCityById(config, stB.cityId);
+  const centerA = getStationWorldPos(config, stA);
+  const centerB = getStationWorldPos(config, stB);
+
+  // Special case: cross-Channel corridor smoothly enters Coquelles / Folkestone portals
+  if (cityA && cityB && isChannelTunnelPair(cityA, cityB)) {
+    const frPortal = projectLonLat(1.815, 50.935, config.world);
+    const ukPortal = projectLonLat(1.18, 51.085, config.world);
+    if (frPortal && ukPortal) {
+      const aIsUk = isUkRegion(cityA.continent);
+      const p1 = aIsUk ? ukPortal : frPortal;
+      const p2 = aIsUk ? frPortal : ukPortal;
+      const portA = getStationPortal(config, stA, p1);
+      const portB = getStationPortal(config, stB, p2);
+      const d1 = Math.hypot(p1.x - portA.portal.x, p1.y - portA.portal.y);
+      const d2 = Math.hypot(portB.portal.x - p2.x, portB.portal.y - p2.y);
+      const h1 = Math.min(55, Math.max(8, d1 * 0.35));
+      const h2 = Math.min(55, Math.max(8, d2 * 0.35));
+      const leg1 = sampleCubicBezier(
+        portA.portal,
+        { x: portA.portal.x + portA.tangent.x * h1, y: portA.portal.y + portA.tangent.y * h1 },
+        { x: (portA.portal.x + p1.x) * 0.5, y: (portA.portal.y + p1.y) * 0.5 },
+        p1,
+        Math.max(8, Math.min(20, Math.ceil(d1 / 12)))
+      );
+      const leg2 = sampleCubicBezier(
+        p2,
+        { x: (p2.x + portB.portal.x) * 0.5, y: (p2.y + portB.portal.y) * 0.5 },
+        { x: portB.portal.x + portB.tangent.x * h2, y: portB.portal.y + portB.tangent.y * h2 },
+        portB.portal,
+        Math.max(8, Math.min(20, Math.ceil(d2 / 12)))
+      );
+      return [portA.center, ...leg1, ...leg2, portB.center];
+    }
+  }
+
+  const portA = getStationPortal(config, stA, centerB);
+  const portB = getStationPortal(config, stB, centerA);
+  const dx = portB.portal.x - portA.portal.x;
+  const dy = portB.portal.y - portA.portal.y;
+  const dist = Math.hypot(dx, dy);
+
+  if (dist < 1.5) {
+    return [portA.center, portA.portal, portB.portal, portB.center];
+  }
+
+  // Perpendicular normal for subtle rival lane separation
+  const nx = -dy / dist;
+  const ny = dx / dist;
+
+  // Test curve handle scale so coastal curves don't unnecessarily dip out into the sea
+  const steps = Math.max(14, Math.min(44, Math.ceil(dist / 11)));
+  let handleFactor = 0.28;
+  let curvePts: Point2D[] = [];
+  for (let pass = 0; pass < 2; pass++) {
+    const h = Math.max(6, Math.min(dist * 0.42, Math.max(10, dist * handleFactor)));
+    const c1: Point2D = {
+      x: portA.portal.x + portA.tangent.x * h + nx * lateralCurveOffset * 0.55,
+      y: portA.portal.y + portA.tangent.y * h + ny * lateralCurveOffset * 0.55,
+    };
+    const c2: Point2D = {
+      x: portB.portal.x + portB.tangent.x * h + nx * lateralCurveOffset * 0.55,
+      y: portB.portal.y + portB.tangent.y * h + ny * lateralCurveOffset * 0.55,
+    };
+    curvePts = sampleCubicBezier(portA.portal, c1, c2, portB.portal, steps);
+    if (!terrainMap || pass === 1) break;
+    // Check if midpoint chord is land while curve bulged into sea
+    const midChordX = (portA.portal.x + portB.portal.x) * 0.5;
+    const midChordY = (portA.portal.y + portB.portal.y) * 0.5;
+    const curveHasSea = curvePts.slice(2, -2).some((pt) => !terrainMap.isLand(pt.x, pt.y));
+    if (curveHasSea && terrainMap.isLand(midChordX, midChordY)) {
+      handleFactor = 0.14;
+    } else {
+      break;
+    }
+  }
+
+  return [portA.center, ...curvePts, portB.center];
 }
 
 export function clampStationOffset(offsetX: number, offsetY: number, maxRadius: number): Point2D {
@@ -233,18 +535,22 @@ export function createStationNode(
     offsetX?: number;
     offsetY?: number;
     builtMonth?: number;
-  } = {}
+  } = {},
+  terrainMap?: TerrainMap
 ): DetailedStation {
   const nodes = getStationNodes(state);
   const inCity = nodes.filter((s) => s.cityId === cityId);
   const mineInCity = inCity.filter((s) => s.companyId === companyId);
   const takenNames = new Set(inCity.map((s) => s.name));
   const maxRadius = config.balance.stationOps.maxOffsetRadius;
+  const city = getCityById(config, cityId);
 
   const offset =
     opts.offsetX !== undefined && opts.offsetY !== undefined
-      ? clampStationOffset(opts.offsetX, opts.offsetY, maxRadius)
-      : getDefaultStationOffset(companyId, inCity, maxRadius);
+      ? city && terrainMap
+        ? snapOffsetToLand(city, opts.offsetX, opts.offsetY, terrainMap, maxRadius)
+        : clampStationOffset(opts.offsetX, opts.offsetY, maxRadius)
+      : getDefaultStationOffset(companyId, inCity, maxRadius, city, terrainMap);
   const level = Math.max(1, Math.min(5, Math.round(opts.level ?? 1)));
   const stationType: StationType = opts.stationType === 'terminus' ? 'terminus' : 'through';
   const cleanName = (opts.name ?? '').trim();
@@ -259,7 +565,7 @@ export function createStationNode(
     platforms: getStationPlatformsForLevel(config, level),
     offsetX: offset.x,
     offsetY: offset.y,
-    angle: computeStationAngleFromTracks(config, state.tracks, companyId, cityId, offset),
+    angle: computeStationAngleFromTracks(config, state.tracks, companyId, cityId, offset, stationType),
     builtMonth: opts.builtMonth ?? state.monthIndex,
     relocatedCount: 0,
   };
